@@ -72,10 +72,13 @@ export function renderToolbar(
         ${tagButtons}
       </div>
 
-      <div class="deck-counter" aria-live="polite">
-        <span class="mono-micro">${t(loc, "countLabel")}</span>
-        <span class="counter-val">${String(visibleCount).padStart(2, "0")}/${String(state.tokens.length).padStart(2, "0")}</span>
-      </div>
+      ${
+        query.trim()
+          ? `<div class="deck-counter" aria-live="polite">
+              <span class="counter-val">${visibleCount} / ${state.tokens.length}</span>
+            </div>`
+          : ""
+      }
     </section>
   `;
 }

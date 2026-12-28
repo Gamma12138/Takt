@@ -23,7 +23,6 @@ export const en: Record<I18nKey, string> = {
   clearSearch: "Clear search",
   filterAll: "ALL",
   filterPinned: "PINNED",
-  countLabel: "SHOW",
 
   // Empty & No Match
   emptyEyebrow: "EMPTY VAULT",

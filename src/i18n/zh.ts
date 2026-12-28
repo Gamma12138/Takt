@@ -21,7 +21,6 @@ export const zh = {
   clearSearch: "清除搜索",
   filterAll: "全部",
   filterPinned: "置顶",
-  countLabel: "计数",
 
   // Empty & No Match
   emptyEyebrow: "空保险库",
