@@ -1,6 +1,6 @@
 import { detectLocale } from "../i18n";
 import type { AppPreferences, EncryptedVaultEnvelope, TotpToken, VaultMode } from "./types";
-import { isEncryptedVaultEnvelope, sanitizeToken } from "./vault-crypto";
+import { isEncryptedVaultEnvelope, sanitizeToken } from "./vault.crypto";
 
 const STORAGE_VAULT_KEY = "takt:v2:vault";
 const STORAGE_PREFS_KEY = "takt:v1:prefs";

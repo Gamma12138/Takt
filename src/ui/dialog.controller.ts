@@ -10,7 +10,7 @@ import {
 } from "../core/qr";
 import { formatTotpCode, generateTotp } from "../core/totp";
 import type { TotpAlgorithm, TotpDigits, TotpToken } from "../core/types";
-import { isEncryptedVaultEnvelope } from "../core/vault-crypto";
+import { isEncryptedVaultEnvelope } from "../core/vault.crypto";
 import { t } from "../i18n";
 import type { TaktStore } from "../state/store";
 import { copyToClipboard, downloadTextFile } from "../utils/browser";
@@ -25,7 +25,7 @@ import {
   renderQrExportModal,
   renderTokenActionsModal,
   renderVaultModal,
-} from "./render-modals";
+} from "./modals.view";
 
 export class DialogController {
   private activeCamera: CameraScannerHandle | null = null;

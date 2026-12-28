@@ -1,4 +1,4 @@
-import { DIRECTORY_ENTRIES, DIRECTORY_TAG_MAP } from "./directory-data";
+import { DIRECTORY_ENTRIES, DIRECTORY_TAG_MAP } from "./directory.data";
 
 export const DEFAULT_TAG_SUGGESTIONS = [
   "Dev",

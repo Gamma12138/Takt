@@ -36,7 +36,7 @@ import {
   type DerivedVaultKey,
   encryptVault,
   encryptVaultWithKey,
-} from "../core/vault-crypto";
+} from "../core/vault.crypto";
 import { t } from "../i18n";
 
 export type ToastTone = "neutral" | "success" | "warn" | "error";

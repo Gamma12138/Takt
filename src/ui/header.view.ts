@@ -1,4 +1,4 @@
-import { isWebCryptoAvailable } from "../core/vault-crypto";
+import { isWebCryptoAvailable } from "../core/vault.crypto";
 import type { Locale } from "../core/types";
 import { t } from "../i18n";
 import type { AppState } from "../state/store";

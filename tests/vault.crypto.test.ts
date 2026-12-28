@@ -7,7 +7,7 @@ import {
   isEncryptedVaultEnvelope,
   MIN_PBKDF2_ITERATIONS,
   sanitizeToken,
-} from "../src/core/vault-crypto";
+} from "../src/core/vault.crypto";
 
 describe("AES-256-GCM v2 + PBKDF2-SHA256 vault crypto (AAD + rev + schema)", () => {
   const TEST_ITERATIONS = MIN_PBKDF2_ITERATIONS; // 100k: valid lower bound, fast in tests

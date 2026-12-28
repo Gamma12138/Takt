@@ -1,7 +1,7 @@
 import { buildOtpAuthUri } from "../core/otpauth";
 import { DEFAULT_TAG_SUGGESTIONS } from "../core/tags";
 import type { Locale, TotpToken } from "../core/types";
-import { isWebCryptoAvailable } from "../core/vault-crypto";
+import { isWebCryptoAvailable } from "../core/vault.crypto";
 import { t } from "../i18n";
 import type { AppState } from "../state/store";
 import { escapeHtml, icons } from "./icons";

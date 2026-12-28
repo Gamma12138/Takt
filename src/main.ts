@@ -4,12 +4,12 @@ import "./styles/app.css";
 import { TotpReadingCache } from "./core/ticker";
 import { t } from "./i18n";
 import { TaktStore } from "./state/store";
-import { DialogController } from "./ui/dialog-controller";
+import { DialogController } from "./ui/dialog.controller";
 import { bindAppEvents } from "./ui/events";
 import { escapeHtml } from "./ui/icons";
-import { patchTokenCardReadings, renderTokenGrid, renderToolbar } from "./ui/render-grid";
-import { renderHeader, renderInsecureBanner, updateMasterChronometer } from "./ui/render-header";
-import { renderLockScreen } from "./ui/render-lock";
+import { patchTokenCardReadings, renderTokenGrid, renderToolbar } from "./ui/grid.view";
+import { renderHeader, renderInsecureBanner, updateMasterChronometer } from "./ui/header.view";
+import { renderLockScreen } from "./ui/lock.view";
 import { copyToClipboard } from "./utils/browser";
 
 const appEl = document.querySelector<HTMLElement>("#app");

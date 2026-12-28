@@ -1,5 +1,5 @@
 import type { EncryptedVaultEnvelope } from "./types";
-import { isEncryptedVaultEnvelope } from "./vault-crypto";
+import { isEncryptedVaultEnvelope } from "./vault.crypto";
 
 const STORAGE_SYNC_KEY = "takt:v1:sync";
 

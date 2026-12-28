@@ -2,10 +2,10 @@
 """
 Purpose: Fetch the official 2FA Directory TOTP dataset (https://2fa.directory /
          https://github.com/2factorauth/twofactorauth, MIT License) and generate
-         a compact TypeScript lookup table at src/core/directory-data.ts for
+         a compact TypeScript lookup table at src/core/directory.data.ts for
          offline issuer normalization and automatic category tagging in Takt.
-Inputs:  Optional --out path (defaults to src/core/directory-data.ts).
-Output:  Writes src/core/directory-data.ts and prints entry/domain counts.
+Inputs:  Optional --out path (defaults to src/core/directory.data.ts).
+Output:  Writes src/core/directory.data.ts and prints entry/domain counts.
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sync 2fa.directory TOTP catalog into Takt")
     parser.add_argument(
         "--out",
-        default=str(pathlib.Path(__file__).resolve().parent.parent / "src/core/directory-data.ts"),
+        default=str(pathlib.Path(__file__).resolve().parent.parent / "src/core/directory.data.ts"),
         help="Output TypeScript file path",
     )
     args = parser.parse_args()

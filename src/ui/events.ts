@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import type { TaktStore } from "../state/store";
-import type { DialogController } from "./dialog-controller";
+import type { DialogController } from "./dialog.controller";
 
 export interface EventDeps {
   appEl: HTMLElement;
