@@ -64,10 +64,7 @@ def pick_tag_code(keywords: list[str]) -> str:
 
 
 def clean_domain(raw: str) -> str:
-    d = raw.strip().lower()
-    if d.startswith("www."):
-        d = d[4:]
-    return d.strip("/")
+    return raw.strip().lower().removeprefix("www.").strip("/")
 
 
 def main() -> None:
