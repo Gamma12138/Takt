@@ -34,7 +34,7 @@ export const zh = {
   resetFilter: "重置筛选",
 
   // Token Card
-  nextLabel: "下码",
+  nextLabel: "NEXT",
   copiedLabel: "已复制",
   copyLabel: "复制",
   pinTitle: "置顶",
