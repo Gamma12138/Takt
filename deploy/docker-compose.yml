@@ -13,6 +13,8 @@ services:
       - TAKT_DATA_DIR=/data
       - TAKT_MAX_BACKUPS=5
     volumes:
+      # Container runs as uid/gid 1000 (scratch image). Prepare host dir first:
+      #   mkdir -p ./data && chown 1000:1000 ./data
       - ./data:/data
     mem_limit: 32m
     logging:
