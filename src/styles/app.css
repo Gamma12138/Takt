@@ -1475,6 +1475,46 @@
     color: var(--ink-primary);
   }
 
+  .seg-switch {
+    display: inline-flex;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--radius-sharp);
+    overflow: hidden;
+  }
+
+  .seg-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 56px;
+    height: 32px;
+    padding: 0 11px;
+    border: 0;
+    border-right: 1px solid var(--rule);
+    background: transparent;
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    transition: background-color 110ms ease, color 110ms ease;
+  }
+
+  .seg-option:last-child {
+    border-right: 0;
+  }
+
+  .seg-option:hover {
+    color: var(--ink-primary);
+    background: var(--bg-subtle);
+  }
+
+  .seg-option.is-active {
+    background: var(--ink-primary);
+    color: var(--ink-inverse);
+  }
+
   .hw-switch {
     width: 36px;
     height: 20px;

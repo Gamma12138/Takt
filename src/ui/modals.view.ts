@@ -436,16 +436,37 @@ export function renderVaultModal(state: AppState): string {
           <h3 class="vault-section-title">${t(loc, "prefTitle")}</h3>
           <div class="pref-row">
             <span class="pref-label">${t(loc, "prefTheme")}</span>
-            <button type="button" class="hw-btn" data-vault-toggle-theme>
-              ${state.preferences.theme === "dark" ? icons.sun(14) : icons.moon(14)}
-              <span>${state.preferences.theme === "dark" ? t(loc, "themeLight") : t(loc, "themeDark")}</span>
-            </button>
+            <div class="seg-switch" role="group" aria-label="${t(loc, "prefTheme")}">
+              <button
+                type="button"
+                class="seg-option ${state.preferences.theme === "light" ? "is-active" : ""}"
+                data-pref-theme="light"
+                aria-pressed="${state.preferences.theme === "light"}"
+              >${icons.sun(13)}<span>${t(loc, "themeLight")}</span></button>
+              <button
+                type="button"
+                class="seg-option ${state.preferences.theme === "dark" ? "is-active" : ""}"
+                data-pref-theme="dark"
+                aria-pressed="${state.preferences.theme === "dark"}"
+              >${icons.moon(13)}<span>${t(loc, "themeDark")}</span></button>
+            </div>
           </div>
           <div class="pref-row">
             <span class="pref-label">${t(loc, "prefLang")}</span>
-            <button type="button" class="hw-btn" data-vault-toggle-locale>
-              <span>${loc === "zh" ? "English" : "中文"}</span>
-            </button>
+            <div class="seg-switch" role="group" aria-label="${t(loc, "prefLang")}">
+              <button
+                type="button"
+                class="seg-option ${loc === "zh" ? "is-active" : ""}"
+                data-pref-locale="zh"
+                aria-pressed="${loc === "zh"}"
+              >中文</button>
+              <button
+                type="button"
+                class="seg-option ${loc === "en" ? "is-active" : ""}"
+                data-pref-locale="en"
+                aria-pressed="${loc === "en"}"
+              >EN</button>
+            </div>
           </div>
           <div class="pref-row">
             <label class="pref-label" for="autolock-select">${t(loc, "prefAutoLock")}</label>

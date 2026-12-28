@@ -635,19 +635,23 @@ export class DialogController {
       }
     });
 
-    dialog
-      .querySelector<HTMLButtonElement>("[data-vault-toggle-theme]")
-      ?.addEventListener("click", () => {
-        this.store.toggleTheme();
+    dialog.querySelectorAll<HTMLButtonElement>("[data-pref-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.prefTheme === "dark" ? "dark" : "light";
+        if (this.store.getState().preferences.theme === next) return;
+        this.store.setTheme(next);
         this.openVaultSettings();
       });
+    });
 
-    dialog
-      .querySelector<HTMLButtonElement>("[data-vault-toggle-locale]")
-      ?.addEventListener("click", () => {
-        this.store.toggleLocale();
+    dialog.querySelectorAll<HTMLButtonElement>("[data-pref-locale]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.prefLocale === "en" ? "en" : "zh";
+        if (this.store.locale() === next) return;
+        this.store.updatePreferences({ locale: next });
         this.openVaultSettings();
       });
+    });
 
     dialog
       .querySelector<HTMLButtonElement>('[data-action="disable-encryption"]')
