@@ -1,0 +1,17 @@
+{
+  "name": "TAKT TK-01 · Local TOTP",
+  "short_name": "TAKT",
+  "description": "Zero-knowledge RFC 6238 TOTP authenticator",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131416",
+  "theme_color": "#131416",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

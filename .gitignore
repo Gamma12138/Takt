@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.vite/
+.rumdl_cache/
+*.local
+data/
+server/web/*
+!server/web/.keep
+/takt-server
+/takt-server-*
