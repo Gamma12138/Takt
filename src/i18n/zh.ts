@@ -116,7 +116,7 @@ export const zh = {
   prefAutoLock: "闲置自动锁定",
   autoLockOff: "关闭",
   autoLockMin: "{n} 分钟",
-  prefShowNext: "显示下一验证码",
+  prefShowNext: "显示下一个验证码",
   backupTitle: "备份与导入",
   backupExportEnc: "加密备份 (.json)",
   backupExportUri: "明文 URI (.txt)",
