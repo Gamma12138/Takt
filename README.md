@@ -18,7 +18,9 @@ an optional zero-dependency Go sync server.
   enforces `default-src 'self'; script-src 'self'; script-src-attr 'none'`.
 - **QR & Migration Support**: Local `jsQR` image/webcam scanning, single/multi-line
   `otpauth://totp/...` and Google Authenticator `otpauth-migration://` import
-  (including unencoded `+`), and SVG QR export.
+  (including unencoded `+`), offline issuer normalization & auto-tagging backed
+  by [2FA Directory](https://2fa.directory) (MIT, 1,650+ domains), and SVG QR
+  export.
 - **Mobile-First PWA & Flat Swiss UI**: Ceramic Matte (Light) and Anodized Matte
   (Dark) themes, `zh / en` live switching, sticky search/filter strip,
   bottom-sheet action menus, and safe-area PWA manifest.
