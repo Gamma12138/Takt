@@ -46,7 +46,7 @@ export const zh = {
   deleteConfirm: "删除「{issuer} ({account})」？",
 
   // Footer
-  footerSpec: "OFFLINE · RFC 6238",
+  footerSpec: "ZERO-KNOWLEDGE · RFC 6238",
   shortcutSearch: "搜索",
   shortcutAdd: "添加",
   shortcutCopy: "复制",

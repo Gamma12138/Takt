@@ -48,7 +48,7 @@ export const en: Record<I18nKey, string> = {
   deleteConfirm: 'Delete "{issuer} ({account})"?',
 
   // Footer
-  footerSpec: "OFFLINE · RFC 6238",
+  footerSpec: "ZERO-KNOWLEDGE · RFC 6238",
   shortcutSearch: "Search",
   shortcutAdd: "Add",
   shortcutCopy: "Copy",
