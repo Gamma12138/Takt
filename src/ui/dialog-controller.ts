@@ -460,11 +460,21 @@ export class DialogController {
       .querySelector<HTMLFormElement>('[data-form="enable-sync"]')
       ?.addEventListener("submit", async (ev) => {
         ev.preventDefault();
-        const fd = new FormData(ev.currentTarget as HTMLFormElement);
+        const form = ev.currentTarget as HTMLFormElement;
+        const fd = new FormData(form);
+        const btn = form.querySelector<HTMLButtonElement>("[data-sync-submit]");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = t(loc, "syncStatusSyncing");
+        }
         try {
           await this.store.enableSync(String(fd.get("syncToken") ?? ""));
-          this.close();
+          this.openVaultSettings();
         } catch (err) {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = t(loc, "syncEnableBtn");
+          }
           showSyncErr(err instanceof Error ? err.message : "Error");
         }
       });
@@ -502,16 +512,19 @@ export class DialogController {
 
     dialog
       .querySelector<HTMLButtonElement>('[data-action="sync-now"]')
-      ?.addEventListener("click", async () => {
+      ?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = t(loc, "syncStatusSyncing");
         await this.store.syncNow();
-        this.close();
+        this.openVaultSettings();
       });
 
     dialog
       .querySelector<HTMLButtonElement>('[data-action="disable-sync"]')
       ?.addEventListener("click", () => {
         this.store.disableSync();
-        this.close();
+        this.openVaultSettings();
       });
 
     dialog
@@ -526,7 +539,7 @@ export class DialogController {
         if (!pw) return;
         try {
           await this.store.resolveConflictUseRemote(pw);
-          this.close();
+          this.openVaultSettings();
         } catch (err) {
           showSyncErr(err instanceof Error ? err.message : "Error");
         }
@@ -534,9 +547,12 @@ export class DialogController {
 
     dialog
       .querySelector<HTMLButtonElement>('[data-action="sync-force-local"]')
-      ?.addEventListener("click", async () => {
+      ?.addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        btn.disabled = true;
+        btn.textContent = t(loc, "syncStatusSyncing");
         await this.store.resolveConflictPushLocal();
-        this.close();
+        this.openVaultSettings();
       });
 
     const wirePwFeedback = (
@@ -598,7 +614,7 @@ export class DialogController {
       if (pw !== String(fd.get("confirm") ?? "")) return showErr(t(loc, "pwMismatch"));
       try {
         await this.store.enableEncryption(pw);
-        this.close();
+        this.openVaultSettings();
       } catch (err) {
         showErr(err instanceof Error ? err.message : "Error");
       }

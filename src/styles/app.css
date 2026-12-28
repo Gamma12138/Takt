@@ -1412,6 +1412,14 @@
     color: var(--accent);
   }
 
+  .status-tag.is-ok {
+    color: var(--signal-ok);
+  }
+
+  .status-tag.is-danger {
+    color: var(--signal-danger);
+  }
+
   .stack-form {
     display: flex;
     flex-direction: column;

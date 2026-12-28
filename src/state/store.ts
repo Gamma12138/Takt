@@ -56,6 +56,7 @@ export interface SyncState {
   remoteVersion: number;
   status: SyncStatus;
   lastSyncedAt: number | null;
+  lastError: string | null;
 }
 
 export interface AppState {
@@ -102,6 +103,7 @@ export class TaktStore {
       remoteVersion: 0,
       status: this.syncConfig.enabled ? "synced" : "idle",
       lastSyncedAt: this.syncConfig.lastSyncedAt,
+      lastError: null,
     };
 
     this.state =
@@ -321,6 +323,7 @@ export class TaktStore {
         remoteVersion: record.version,
         status: "synced",
         lastSyncedAt: this.syncConfig.lastSyncedAt,
+        lastError: null,
       },
     });
     this.touchActivity();
@@ -378,7 +381,7 @@ export class TaktStore {
     this.conflictRecord = null;
     this.lastSyncedCiphertext = null;
     clearSyncConfig();
-    this.setSyncState({ enabled: false, status: "idle", lastSyncedAt: null });
+    this.setSyncState({ enabled: false, status: "idle", lastSyncedAt: null, lastError: null });
     this.showToast(t(this.locale(), "toastSyncDisabled"), "neutral");
   }
 
@@ -401,7 +404,7 @@ export class TaktStore {
         return;
       }
 
-      this.setSyncState({ status: "syncing" });
+      this.setSyncState({ status: "syncing", lastError: null });
       try {
         const pushed = await pushRemoteVault(token, envelope, expectedVersion);
         // If sync was disabled while this PUT was in flight, discard response cleanly
@@ -429,6 +432,7 @@ export class TaktStore {
               version: nextVer,
               remoteVersion: Math.max(this.state.sync.remoteVersion, nextVer),
               lastSyncedAt: this.syncConfig.lastSyncedAt,
+              lastError: null,
             });
             return;
           }
@@ -439,6 +443,7 @@ export class TaktStore {
             version: nextVer,
             remoteVersion: nextVer,
             lastSyncedAt: this.syncConfig.lastSyncedAt,
+            lastError: null,
           });
           if (!silent) {
             this.showToast(t(this.locale(), "toastSyncOk", { v: nextVer }), "success");
@@ -449,8 +454,9 @@ export class TaktStore {
         if (requestSeq < this.syncSeq) return; // Superseded error/conflict; newer push will re-evaluate
 
         if (pushed.status === "unauthorized") {
-          this.setSyncState({ status: "error" });
-          this.showToast(t(this.locale(), "toastSyncUnauthorized"), "error");
+          const msg = t(this.locale(), "toastSyncUnauthorized");
+          this.setSyncState({ status: "error", lastError: msg });
+          this.showToast(msg, "error");
           return;
         }
         if (pushed.status === "conflict") {
@@ -459,6 +465,7 @@ export class TaktStore {
             status: "conflict",
             serverHasVault: true,
             remoteVersion: pushed.latest.version,
+            lastError: null,
           });
           this.showToast(
             t(this.locale(), "toastSyncConflict", { v: pushed.latest.version }),
@@ -466,10 +473,11 @@ export class TaktStore {
           );
           return;
         }
-      } catch {
+      } catch (err) {
         if (requestSeq < this.syncSeq) return;
-        this.setSyncState({ status: "error" });
-        if (!silent) this.showToast(t(this.locale(), "syncStatusError"), "error");
+        const msg = err instanceof Error ? err.message : t(this.locale(), "syncStatusError");
+        this.setSyncState({ status: "error", lastError: msg });
+        if (!silent) this.showToast(msg, "error");
       }
     };
 

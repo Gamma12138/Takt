@@ -251,6 +251,19 @@ export function renderVaultModal(state: AppState): string {
           ? t(loc, "syncStatusError")
           : t(loc, "syncStatusSynced", { v: sync.version });
 
+  const syncTagTone = !sync.enabled
+    ? ""
+    : sync.status === "error" || sync.status === "conflict"
+      ? "is-danger"
+      : sync.status === "synced"
+        ? "is-ok"
+        : "is-secure";
+
+  const syncedTimeHint =
+    sync.enabled && sync.status === "synced" && sync.lastSyncedAt
+      ? `<p class="hint-text">${escapeHtml(syncTag)} · ${new Date(sync.lastSyncedAt).toLocaleTimeString()}</p>`
+      : "";
+
   const syncSection = sync.available
     ? `<section class="vault-section">
         <div class="vault-section-head">
@@ -259,10 +272,10 @@ export function renderVaultModal(state: AppState): string {
             ${
               !isEncrypted && !sync.enabled
                 ? `<p class="hint-text">${t(loc, "syncNeedEnc")}</p>`
-                : ""
+                : syncedTimeHint
             }
           </div>
-          <span class="status-tag ${sync.enabled ? "is-secure" : ""}">${syncTag}</span>
+          <span class="status-tag ${syncTagTone}" data-sync-status-tag>${syncTag}</span>
         </div>
 
         ${
@@ -270,20 +283,23 @@ export function renderVaultModal(state: AppState): string {
             ? `<form class="stack-form" data-form="enable-sync">
                 <label class="field-group">
                   <span class="field-label">${t(loc, "syncTokenLabel")}</span>
-                  <input
-                    type="password"
-                    name="syncToken"
-                    class="hw-input is-mono"
-                    placeholder="${t(loc, "syncTokenPlaceholder")}"
-                    minlength="12"
-                    required
-                  />
+                  <div class="password-wrap">
+                    <input
+                      type="password"
+                      name="syncToken"
+                      class="hw-input is-mono"
+                      placeholder="${t(loc, "syncTokenPlaceholder")}"
+                      minlength="12"
+                      required
+                    />
+                    <button type="button" class="icon-btn" data-action="toggle-pw-visibility" aria-label="${t(loc, "toggleUri")}">${icons.eye(14)}</button>
+                  </div>
                 </label>
                 <p class="form-error" data-sync-error role="alert" hidden></p>
                 <div class="inline-actions">
                   ${
                     isEncrypted
-                      ? `<button type="submit" class="hw-btn is-primary">${t(loc, "syncEnableBtn")}</button>`
+                      ? `<button type="submit" class="hw-btn is-primary" data-sync-submit>${t(loc, "syncEnableBtn")}</button>`
                       : ""
                   }
                   ${
@@ -294,6 +310,11 @@ export function renderVaultModal(state: AppState): string {
                 </div>
               </form>`
             : `<div class="stack-form">
+                ${
+                  sync.status === "error"
+                    ? `<p class="form-error" data-sync-error role="alert">${escapeHtml(sync.lastError || t(loc, "syncStatusError"))}</p>`
+                    : `<p class="form-error" data-sync-error role="alert" hidden></p>`
+                }
                 ${
                   sync.status === "conflict"
                     ? `<p class="form-error">${t(loc, "syncConflictHint", { v: sync.remoteVersion })}</p>
