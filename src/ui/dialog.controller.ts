@@ -672,9 +672,14 @@ export class DialogController {
 
     dialog.querySelector<HTMLSelectElement>("[data-pref-autolock]")?.addEventListener("change", (ev) => {
       const val = Number((ev.currentTarget as HTMLSelectElement).value);
-      this.store.updatePreferences({ autoLockMinutes: Number.isFinite(val) ? val : 5 });
+      const mins = Number.isFinite(val) ? val : 5;
+      this.store.updatePreferences({ autoLockMinutes: mins });
       this.store.showToast(
-        val === 0 ? t(loc, "toastAutoLockOff") : t(loc, "toastAutoLockSet", { n: val }),
+        mins === 0
+          ? t(loc, "toastAutoLockOff")
+          : mins < 1
+            ? t(loc, "toastAutoLockSec", { n: Math.round(mins * 60) })
+            : t(loc, "toastAutoLockSet", { n: mins }),
         "neutral",
       );
     });

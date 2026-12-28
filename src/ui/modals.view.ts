@@ -472,6 +472,7 @@ export function renderVaultModal(state: AppState): string {
             <label class="pref-label" for="autolock-select">${t(loc, "prefAutoLock")}</label>
             <select id="autolock-select" class="hw-input is-compact" data-pref-autolock>
               <option value="0" ${autoLock === 0 ? "selected" : ""}>${t(loc, "autoLockOff")}</option>
+              <option value="0.5" ${autoLock === 0.5 ? "selected" : ""}>${t(loc, "autoLockSec", { n: 30 })}</option>
               <option value="1" ${autoLock === 1 ? "selected" : ""}>${t(loc, "autoLockMin", { n: 1 })}</option>
               <option value="5" ${autoLock === 5 ? "selected" : ""}>${t(loc, "autoLockMin", { n: 5 })}</option>
               <option value="15" ${autoLock === 15 ? "selected" : ""}>${t(loc, "autoLockMin", { n: 15 })}</option>
