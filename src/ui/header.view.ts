@@ -23,10 +23,10 @@ export function renderHeader(state: AppState): string {
   const isDark = state.preferences.theme === "dark";
 
   const statusLedClass = state.locked
-    ? "led-dot is-warn"
+    ? "led-dot is-secure"
     : isEncrypted
-      ? "led-dot is-secure"
-      : "led-dot is-local";
+      ? "led-dot is-local"
+      : "led-dot is-warn";
 
   const baseStatus = state.locked
     ? t(loc, "statusLocked")
@@ -69,7 +69,7 @@ export function renderHeader(state: AppState): string {
         <div class="chrono-top">
           <span class="mono-micro">${t(loc, "utcSync")}</span>
           <span class="chrono-utc" data-chrono-utc>--:--:--</span>
-          <span class="chrono-rem" data-chrono-rem>30.0s</span>
+          <span class="chrono-rem" data-chrono-rem>30S · 30s</span>
         </div>
         <div class="chrono-track" data-chrono-track>${segments}</div>
       </div>
@@ -103,8 +103,9 @@ export function renderHeader(state: AppState): string {
                 class="hw-btn ${isEncrypted ? "is-armed" : ""}"
                 data-action="open-vault"
                 title="${t(loc, "vaultBtnTitle")}"
+                aria-label="${t(loc, "vaultBtnTitle")}"
               >
-                ${icons.shield(14)}
+                ${icons.settings(14)}
                 <span class="btn-label">${t(loc, "vaultBtn")}</span>
               </button>`
             : ""
@@ -160,17 +161,18 @@ export function updateMasterChronometer(root: ParentNode, nowMs: number): void {
     utcEl.textContent = `${hh}:${mm}:${ss}`;
   }
 
+  const remSec = Math.ceil(remainingMs / 1000);
   const remEl = root.querySelector<HTMLElement>("[data-chrono-rem]");
   if (remEl) {
-    remEl.textContent = `${(remainingMs / 1000).toFixed(1)}s`;
-    remEl.classList.toggle("is-warn", isWarn);
-    remEl.classList.toggle("is-urgent", isUrgent);
+    remEl.textContent = `30S · ${remSec}s`;
+    remEl.classList.toggle("is-warn", isWarn || isUrgent);
+    remEl.classList.remove("is-urgent");
   }
 
   const track = root.querySelector<HTMLElement>("[data-chrono-track]");
   if (track) {
-    track.classList.toggle("is-warn", isWarn);
-    track.classList.toggle("is-urgent", isUrgent);
+    track.classList.toggle("is-warn", isWarn || isUrgent);
+    track.classList.remove("is-urgent");
     const segs = track.children;
     for (let i = 0; i < segs.length; i++) {
       segs[i]?.classList.toggle("is-lit", i < activeCount);

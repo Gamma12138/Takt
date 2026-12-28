@@ -194,10 +194,13 @@ export class TaktStore {
     }, 2400);
   }
 
-  markCopied(tokenId: string, label: string): void {
+  markCopied(tokenId: string, label: string, isNext = false): void {
     if (this.copiedTimer !== null) window.clearTimeout(this.copiedTimer);
     this.setState({ copiedTokenId: tokenId });
-    this.showToast(t(this.locale(), "toastCopied", { name: label }), "success");
+    this.showToast(
+      t(this.locale(), isNext ? "toastCopiedNext" : "toastCopied", { name: label }),
+      "success",
+    );
     this.copiedTimer = window.setTimeout(() => {
       if (this.state.copiedTokenId === tokenId) this.setState({ copiedTokenId: null });
     }, 1500);

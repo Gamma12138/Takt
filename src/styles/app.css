@@ -703,7 +703,7 @@
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
-    opacity: 0.36;
+    opacity: 0.62;
     transition: opacity 120ms ease;
   }
 
@@ -763,6 +763,15 @@
     min-width: 0;
   }
 
+  .code-copy-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .totp-code {
     font-family: var(--font-mono);
     font-size: 36px;
@@ -774,6 +783,11 @@
     letter-spacing: 0.03em;
     font-variant-numeric: tabular-nums slashed-zero;
     color: var(--ink-primary);
+    transition: opacity 160ms ease;
+  }
+
+  .totp-code.is-expiring {
+    opacity: 0.48;
   }
 
   .totp-code.is-eight {
@@ -789,16 +803,32 @@
     display: inline-flex;
     align-items: baseline;
     gap: 7px;
+    align-self: flex-start;
+    padding: 2px 6px;
+    margin: -2px -6px;
+    border: 0;
+    border-radius: var(--radius-sharp);
+    background: transparent;
     font-family: var(--font-mono);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     color: var(--ink-muted);
-    transition: color 140ms ease;
+    transition: color 140ms ease, background-color 120ms ease;
+  }
+
+  .next-line:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
   }
 
   .next-line.is-primed {
     color: var(--accent);
     font-weight: 600;
+  }
+
+  .next-line.is-primed:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
   .next-lbl {
@@ -1585,7 +1615,7 @@
 
     .desktop-only,
     .model-badge,
-    .chrono-top,
+    .master-chrono,
     .drag-handle,
     .keycap,
     .shortcuts-legend,

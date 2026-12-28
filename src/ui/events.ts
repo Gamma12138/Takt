@@ -7,7 +7,7 @@ export interface EventDeps {
   shellRoot: HTMLElement;
   store: TaktStore;
   dialogs: DialogController;
-  copyTokenById: (id: string) => Promise<void>;
+  copyTokenById: (id: string, useNext?: boolean) => Promise<void>;
   onUnlocked: () => Promise<void>;
 }
 
@@ -86,10 +86,17 @@ export function bindAppEvents(deps: EventDeps): void {
       return;
     }
 
+    const copyNextEl = target.closest<HTMLElement>("[data-copy-next]");
+    if (copyNextEl?.dataset.id) {
+      ev.stopPropagation();
+      await copyTokenById(copyNextEl.dataset.id, true);
+      return;
+    }
+
     if (target.closest('[data-no-copy="true"]')) return;
 
     const card = target.closest<HTMLElement>(".token-module[data-token-id]");
-    if (card?.dataset.tokenId) await copyTokenById(card.dataset.tokenId);
+    if (card?.dataset.tokenId) await copyTokenById(card.dataset.tokenId, false);
   });
 
   appEl.addEventListener("input", (ev) => {
@@ -124,17 +131,27 @@ export function bindAppEvents(deps: EventDeps): void {
     }
   });
 
-  appEl.addEventListener("keydown", async (ev) => {
-    const target = ev.target as HTMLElement;
-    if (target.matches(".token-module[data-token-id]") && (ev.key === "Enter" || ev.key === " ")) {
-      ev.preventDefault();
-      if (target.dataset.tokenId) await copyTokenById(target.dataset.tokenId);
-    }
+  appEl.addEventListener("pointerdown", (ev) => {
+    const handle = (ev.target as HTMLElement).closest(".drag-handle");
+    const card = handle?.closest<HTMLElement>(".token-module[data-token-id]");
+    if (card) card.draggable = true;
   });
+
+  const clearDraggable = () => {
+    appEl.querySelectorAll<HTMLElement>(".token-module[draggable='true']").forEach((el) => {
+      el.draggable = false;
+    });
+  };
+
+  window.addEventListener("pointerup", clearDraggable);
+  window.addEventListener("pointercancel", clearDraggable);
 
   appEl.addEventListener("dragstart", (ev) => {
     const card = (ev.target as HTMLElement).closest<HTMLElement>(".token-module[data-token-id]");
-    if (!card?.dataset.tokenId) return;
+    if (!card?.dataset.tokenId || !card.draggable) {
+      ev.preventDefault();
+      return;
+    }
     dragSourceId = card.dataset.tokenId;
     card.classList.add("is-dragging");
     ev.dataTransfer?.setData("text/plain", dragSourceId);
@@ -165,6 +182,7 @@ export function bindAppEvents(deps: EventDeps): void {
 
   appEl.addEventListener("dragend", () => {
     dragSourceId = null;
+    clearDraggable();
     appEl.querySelectorAll(".is-dragging, .is-drop-target").forEach((el) => {
       el.classList.remove("is-dragging", "is-drop-target");
     });

@@ -30,15 +30,15 @@ export function renderAddEditModal(
       ${
         !isEdit
           ? `<div class="dialog-tabs" role="tablist">
-              <button type="button" class="tab-btn is-active" data-modal-tab="manual" role="tab">${t(loc, "tabManual")}</button>
+              <button type="button" class="tab-btn is-active" data-modal-tab="qr" role="tab">${t(loc, "tabQr")}</button>
               <button type="button" class="tab-btn" data-modal-tab="uri" role="tab">${t(loc, "tabUri")}</button>
-              <button type="button" class="tab-btn" data-modal-tab="qr" role="tab">${t(loc, "tabQr")}</button>
+              <button type="button" class="tab-btn" data-modal-tab="manual" role="tab">${t(loc, "tabManual")}</button>
             </div>`
           : ""
       }
 
       <div class="dialog-body">
-        <form class="tab-pane is-active" data-tab-pane="manual" data-form="save-token">
+        <form class="tab-pane ${isEdit ? "is-active" : ""}" data-tab-pane="manual" data-form="save-token">
           <input type="hidden" name="id" value="${escapeHtml(editToken?.id ?? "")}" />
 
           <div class="field-row">
@@ -159,7 +159,7 @@ export function renderAddEditModal(
           </div>
         </form>
 
-        <div class="tab-pane" data-tab-pane="qr">
+        <div class="tab-pane ${!isEdit ? "is-active" : ""}" data-tab-pane="qr">
           <div class="qr-dropzone" data-qr-dropzone>
             <input type="file" accept="image/*" class="sr-only" id="qr-image-input" data-qr-file-input />
             <div class="qr-actions-row">

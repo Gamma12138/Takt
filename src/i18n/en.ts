@@ -4,14 +4,14 @@ export const en: Record<I18nKey, string> = {
   // Header & Status
   statusLocked: "LOCKED",
   statusEncrypted: "AES-256",
-  statusLocal: "LOCAL",
+  statusLocal: "UNENCRYPTED",
   utcSync: "UTC",
   themeLight: "LIGHT",
   themeDark: "DARK",
   themeToggleTitle: "Toggle theme",
   langToggleTitle: "切换为中文",
-  vaultBtn: "VAULT",
-  vaultBtnTitle: "Security & Backup",
+  vaultBtn: "SETTINGS",
+  vaultBtnTitle: "Settings & Vault",
   lockBtn: "LOCK",
   lockBtnTitle: "Lock vault (L)",
   addBtn: "ADD",
@@ -37,6 +37,7 @@ export const en: Record<I18nKey, string> = {
 
   // Token Card
   nextLabel: "NEXT",
+  copyNextTitle: "Click to copy next code",
   copiedLabel: "COPIED",
   copyLabel: "COPY",
   pinTitle: "Pin",
@@ -148,6 +149,7 @@ export const en: Record<I18nKey, string> = {
 
   // Toasts
   toastCopied: "Copied {name}",
+  toastCopiedNext: "Copied {name} (NEXT)",
   toastAddedOne: "Added {name}",
   toastAddedMany: "Imported {n} tokens",
   toastUpdated: "Token updated",

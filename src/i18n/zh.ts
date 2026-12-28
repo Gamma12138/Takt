@@ -2,14 +2,14 @@ export const zh = {
   // Header & Status
   statusLocked: "已锁定",
   statusEncrypted: "AES-256",
-  statusLocal: "本地模式",
+  statusLocal: "未加密",
   utcSync: "UTC",
   themeLight: "浅色",
   themeDark: "暗色",
   themeToggleTitle: "切换主题",
   langToggleTitle: "Switch to English",
-  vaultBtn: "保险库",
-  vaultBtnTitle: "加密与备份",
+  vaultBtn: "设置",
+  vaultBtnTitle: "设置与保险库",
   lockBtn: "锁定",
   lockBtnTitle: "锁定保险库 (L)",
   addBtn: "添加",
@@ -35,6 +35,7 @@ export const zh = {
 
   // Token Card
   nextLabel: "NEXT",
+  copyNextTitle: "点击复制下一组验证码",
   copiedLabel: "已复制",
   copyLabel: "复制",
   pinTitle: "置顶",
@@ -146,6 +147,7 @@ export const zh = {
 
   // Toasts
   toastCopied: "已复制 {name}",
+  toastCopiedNext: "已复制 {name} (NEXT)",
   toastAddedOne: "已添加 {name}",
   toastAddedMany: "已导入 {n} 个令牌",
   toastUpdated: "已更新",

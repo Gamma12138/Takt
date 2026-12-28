@@ -96,15 +96,15 @@ function renderShell(): void {
   patchTokenCardReadings(shellRoot, visibleTokens, ticker.readings, ticker.lastCounters);
 }
 
-async function copyTokenById(tokenId: string): Promise<void> {
+async function copyTokenById(tokenId: string, useNext = false): Promise<void> {
   const token = store.getState().tokens.find((item) => item.id === tokenId);
   if (!token) return;
   const reading = await ticker.getOrCompute(token);
-  await copyToClipboard(reading.current);
+  await copyToClipboard(useNext ? reading.next : reading.current);
   if (typeof navigator !== "undefined" && "vibrate" in navigator) {
     navigator.vibrate(12);
   }
-  store.markCopied(token.id, token.issuer);
+  store.markCopied(token.id, token.issuer, useNext);
 }
 
 bindAppEvents({

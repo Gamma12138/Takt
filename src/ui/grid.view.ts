@@ -134,17 +134,13 @@ export function renderTokenGrid(
       const nextText = reading ? formatTotpCode(reading.next) : "--- ---";
       const remSec = reading ? reading.remainingSeconds : token.period;
       const isCopied = state.copiedTokenId === token.id;
-      const hotkey = idx < 9 ? `#${idx + 1}` : t(loc, "copyLabel");
+      const hotkey = idx < 9 ? `${t(loc, "copyLabel")} · #${idx + 1}` : t(loc, "copyLabel");
       const delayMs = Math.min(idx * 25, 180);
 
       return `
         <article
           class="token-module ${token.pinned ? "is-pinned" : ""} ${isCopied ? "is-copied" : ""}"
           data-token-id="${escapeHtml(token.id)}"
-          draggable="true"
-          tabindex="0"
-          role="button"
-          aria-label="${escapeHtml(token.issuer)} ${escapeHtml(token.account)}"
           style="--stagger:${delayMs}ms"
         >
           <div class="module-head">
@@ -204,13 +200,30 @@ export function renderTokenGrid(
 
           <div class="readout-row">
             <div class="code-stack">
-              <div class="totp-code ${token.digits === 8 ? "is-eight" : ""}" data-code-display>${codeText}</div>
+              <button
+                type="button"
+                class="code-copy-btn"
+                data-copy-current
+                data-id="${escapeHtml(token.id)}"
+                aria-label="${escapeHtml(token.issuer)} ${escapeHtml(token.account)} ${escapeHtml(codeText)} ${remSec}s"
+              >
+                <span class="totp-code ${token.digits === 8 ? "is-eight" : ""}" data-code-display>${codeText}</span>
+              </button>
               ${
                 state.preferences.showNextCode
-                  ? `<div class="next-line" data-next-pill>
+                  ? `<button
+                      type="button"
+                      class="next-line"
+                      data-no-copy="true"
+                      data-copy-next
+                      data-id="${escapeHtml(token.id)}"
+                      data-next-pill
+                      title="${t(loc, "copyNextTitle")}"
+                      aria-label="${escapeHtml(token.issuer)} NEXT ${escapeHtml(nextText)}"
+                    >
                       <span class="next-lbl">${t(loc, "nextLabel")}</span>
                       <span class="next-val" data-next-display>${nextText}</span>
-                    </div>`
+                    </button>`
                   : ""
               }
             </div>
@@ -283,10 +296,26 @@ export function patchTokenCardReadings(
     const isUrgent = reading.remainingMs <= 5_000;
     const isWarn = !isUrgent && reading.remainingMs <= 8_000;
 
-    card.querySelector<HTMLElement>("[data-next-pill]")?.classList.toggle(
-      "is-primed",
-      isWarn || isUrgent,
-    );
+    if (codeEl) {
+      codeEl.classList.toggle("is-expiring", isUrgent);
+    }
+
+    const codeBtn = card.querySelector<HTMLButtonElement>("[data-copy-current]");
+    if (codeBtn) {
+      const nextLabel = `${token.issuer} ${token.account} ${formatTotpCode(reading.current)} ${reading.remainingSeconds}s`;
+      if (codeBtn.getAttribute("aria-label") !== nextLabel) {
+        codeBtn.setAttribute("aria-label", nextLabel);
+      }
+    }
+
+    const nextPill = card.querySelector<HTMLElement>("[data-next-pill]");
+    if (nextPill) {
+      nextPill.classList.toggle("is-primed", isWarn || isUrgent);
+      const nextAria = `${token.issuer} NEXT ${formatTotpCode(reading.next)}`;
+      if (nextPill.getAttribute("aria-label") !== nextAria) {
+        nextPill.setAttribute("aria-label", nextAria);
+      }
+    }
 
     const secEl = card.querySelector<HTMLElement>("[data-dial-sec]");
     if (secEl) {
@@ -296,8 +325,8 @@ export function patchTokenCardReadings(
 
     const housing = card.querySelector<HTMLElement>("[data-dial-housing]");
     if (housing) {
-      housing.classList.toggle("is-warn", isWarn);
-      housing.classList.toggle("is-urgent", isUrgent);
+      housing.classList.toggle("is-warn", isWarn || isUrgent);
+      housing.classList.remove("is-urgent");
       const activeTicks = Math.ceil(reading.progress * 30);
       const lines = housing.querySelectorAll<SVGLineElement>("[data-dial-tick]");
       for (let i = 0; i < lines.length; i++) {
