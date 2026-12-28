@@ -1,0 +1,22 @@
+services:
+  takt:
+    image: takt:latest
+    container_name: takt
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8092:8092"
+    env_file:
+      - .env
+    environment:
+      - TZ=Asia/Shanghai
+      - TAKT_ADDR=:8092
+      - TAKT_DATA_DIR=/data
+      - TAKT_MAX_BACKUPS=5
+    volumes:
+      - ./data:/data
+    mem_limit: 32m
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
