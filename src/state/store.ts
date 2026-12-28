@@ -82,6 +82,7 @@ export class TaktStore {
   private mutationQueue: Promise<unknown> = Promise.resolve();
   private syncQueue: Promise<void> = Promise.resolve();
   private syncSeq = 0;
+  private lockEpoch = 0;
   private lastSyncedCiphertext: string | null = null;
   private toastSeq = 0;
   private toastTimer: number | null = null;
@@ -268,6 +269,11 @@ export class TaktStore {
 
   async initSync(): Promise<void> {
     const health = await checkServerHealth();
+    // If the server vault was cleared (hasVault=false), reset stale local sync version so first push uses expectedVersion=0
+    if (health.available && !health.hasVault && this.syncConfig.version !== 0) {
+      this.syncConfig = { ...this.syncConfig, version: 0 };
+      saveSyncConfig(this.syncConfig);
+    }
     const isBehind =
       health.available &&
       this.syncConfig.enabled &&
@@ -278,6 +284,7 @@ export class TaktStore {
     this.setSyncState({
       available: health.available,
       serverHasVault: health.hasVault,
+      version: this.syncConfig.version,
       remoteVersion: health.version,
       ...(isBehind ? { status: "conflict" } : {}),
     });
@@ -387,14 +394,59 @@ export class TaktStore {
       const expectedVersion = this.syncConfig.version;
       const token = this.syncConfig.token;
 
-      if (silent && this.lastSyncedCiphertext === envelope.ciphertext && this.state.sync.status === "synced") {
+      if (silent && this.lastSyncedCiphertext === envelope.ciphertext) {
+        if (this.state.sync.status === "syncing") {
+          this.setSyncState({ status: "synced" });
+        }
         return;
       }
 
       this.setSyncState({ status: "syncing" });
       try {
         const pushed = await pushRemoteVault(token, envelope, expectedVersion);
-        if (requestSeq < this.syncSeq) return; // Newer local edit already superseded this push
+        // If sync was disabled while this PUT was in flight, discard response cleanly
+        if (!this.syncConfig.enabled || this.syncConfig.token !== token) return;
+
+        if (pushed.status === "ok") {
+          // Always record server-committed version even when a newer push is queued,
+          // so the next queued PUT uses this updated expectedVersion instead of colliding with 409.
+          this.conflictRecord = null;
+          if (envelope.ciphertext === this.encryptedEnvelope?.ciphertext) {
+            this.lastSyncedCiphertext = envelope.ciphertext;
+          }
+          const nextVer = Math.max(this.syncConfig.version, pushed.version);
+          this.syncConfig = {
+            ...this.syncConfig,
+            version: nextVer,
+            lastSyncedAt: Date.now(),
+          };
+          saveSyncConfig(this.syncConfig);
+
+          if (requestSeq < this.syncSeq) {
+            // A newer local edit is already queued; advance version silently and keep syncing status
+            this.setSyncState({
+              serverHasVault: true,
+              version: nextVer,
+              remoteVersion: Math.max(this.state.sync.remoteVersion, nextVer),
+              lastSyncedAt: this.syncConfig.lastSyncedAt,
+            });
+            return;
+          }
+
+          this.setSyncState({
+            status: "synced",
+            serverHasVault: true,
+            version: nextVer,
+            remoteVersion: nextVer,
+            lastSyncedAt: this.syncConfig.lastSyncedAt,
+          });
+          if (!silent) {
+            this.showToast(t(this.locale(), "toastSyncOk", { v: nextVer }), "success");
+          }
+          return;
+        }
+
+        if (requestSeq < this.syncSeq) return; // Superseded error/conflict; newer push will re-evaluate
 
         if (pushed.status === "unauthorized") {
           this.setSyncState({ status: "error" });
@@ -413,25 +465,6 @@ export class TaktStore {
             "warn",
           );
           return;
-        }
-
-        this.conflictRecord = null;
-        this.lastSyncedCiphertext = envelope.ciphertext;
-        this.syncConfig = {
-          ...this.syncConfig,
-          version: pushed.version,
-          lastSyncedAt: Date.now(),
-        };
-        saveSyncConfig(this.syncConfig);
-        this.setSyncState({
-          status: "synced",
-          serverHasVault: true,
-          version: pushed.version,
-          remoteVersion: pushed.version,
-          lastSyncedAt: this.syncConfig.lastSyncedAt,
-        });
-        if (!silent) {
-          this.showToast(t(this.locale(), "toastSyncOk", { v: pushed.version }), "success");
         }
       } catch {
         if (requestSeq < this.syncSeq) return;
@@ -480,27 +513,31 @@ export class TaktStore {
 
   /* ── Local Persistence ── */
 
-  private async persistTokens(tokens: TotpToken[]): Promise<void> {
+  /** Persist tokens and return false if the vault was locked/reset while awaiting Web Crypto. */
+  private async persistTokens(tokens: TotpToken[], epoch: number): Promise<boolean> {
+    if (epoch !== this.lockEpoch) return false;
     if (this.state.vaultMode === "encrypted") {
-      if (!this.derivedKey) throw new Error("Vault is locked");
+      const key = this.derivedKey;
+      if (!key || this.state.locked) throw new Error("Vault is locked");
       const nextRev = this.vaultRev + 1;
-      const envelope = await encryptVaultWithKey(
-        { version: 2, rev: nextRev, tokens },
-        this.derivedKey,
-      );
+      const envelope = await encryptVaultWithKey({ version: 2, rev: nextRev, tokens }, key);
+      if (epoch !== this.lockEpoch) return false;
       this.vaultRev = nextRev;
       this.encryptedEnvelope = envelope;
       saveEncryptedVault(envelope);
       if (this.state.sync.available && this.syncConfig.enabled) {
         void this.syncNow(true);
       }
-    } else {
-      savePlainVault(tokens);
+      return true;
     }
+    savePlainVault(tokens);
+    return true;
   }
 
   async addTokens(drafts: ParsedTokenDraft[]): Promise<number> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return 0;
       const now = Date.now();
       const additions: TotpToken[] = drafts.map((d, idx) => ({
         id: createTokenId(),
@@ -515,7 +552,7 @@ export class TaktStore {
         createdAt: now + idx,
       }));
       const nextTokens = [...additions, ...this.state.tokens];
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return 0;
       this.setState({ tokens: nextTokens });
       this.touchActivity();
       const loc = this.locale();
@@ -534,6 +571,8 @@ export class TaktStore {
     patch: Partial<Omit<TotpToken, "id" | "createdAt">>,
   ): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return;
       const nextTokens = this.state.tokens.map((token) =>
         token.id === id
           ? {
@@ -543,7 +582,7 @@ export class TaktStore {
             }
           : token,
       );
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return;
       this.setState({ tokens: nextTokens });
       this.touchActivity();
       this.showToast(t(this.locale(), "toastUpdated"), "success");
@@ -552,9 +591,11 @@ export class TaktStore {
 
   async deleteToken(id: string): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return;
       const target = this.state.tokens.find((item) => item.id === id);
       const nextTokens = this.state.tokens.filter((item) => item.id !== id);
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return;
       this.setState({ tokens: nextTokens });
       this.touchActivity();
       if (target) this.showToast(t(this.locale(), "toastDeleted", { name: target.issuer }), "warn");
@@ -563,10 +604,12 @@ export class TaktStore {
 
   async togglePin(id: string): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return;
       const nextTokens = this.state.tokens.map((item) =>
         item.id === id ? { ...item, pinned: !item.pinned } : item,
       );
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return;
       this.setState({ tokens: nextTokens });
       this.touchActivity();
     });
@@ -575,6 +618,8 @@ export class TaktStore {
   async reorderTokens(fromId: string, toId: string): Promise<void> {
     if (fromId === toId) return;
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return;
       const list = [...this.state.tokens];
       const fromIdx = list.findIndex((item) => item.id === fromId);
       const toIdx = list.findIndex((item) => item.id === toId);
@@ -582,7 +627,7 @@ export class TaktStore {
       const [moved] = list.splice(fromIdx, 1);
       if (!moved) return;
       list.splice(toIdx, 0, moved);
-      await this.persistTokens(list);
+      if (!(await this.persistTokens(list, epoch))) return;
       this.setState({ tokens: list });
       this.touchActivity();
     });
@@ -590,9 +635,11 @@ export class TaktStore {
 
   async loadDemoVault(): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return;
       const demos = createDemoTokens();
       const nextTokens = [...this.state.tokens, ...demos];
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return;
       this.setState({ tokens: nextTokens, filter: { query: "", tag: "ALL" } });
       this.touchActivity();
       this.showToast(t(this.locale(), "toastDemoLoaded", { n: demos.length }), "success");
@@ -601,9 +648,11 @@ export class TaktStore {
 
   async enableEncryption(password: string): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
       const nextRev = Math.max(1, this.vaultRev + 1);
       const payload: VaultPayload = { version: 2, rev: nextRev, tokens: this.state.tokens };
       const { envelope, derived } = await encryptVault(payload, password);
+      if (epoch !== this.lockEpoch) return;
       this.derivedKey = derived;
       this.encryptedEnvelope = envelope;
       this.vaultRev = nextRev;
@@ -616,8 +665,10 @@ export class TaktStore {
 
   async unlockVault(password: string): Promise<void> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
       if (!this.encryptedEnvelope) throw new Error("No encrypted vault found");
       const { payload, derived } = await decryptVault(this.encryptedEnvelope, password);
+      if (epoch !== this.lockEpoch) return;
       this.derivedKey = derived;
       this.vaultRev = payload.rev;
       this.setState({ tokens: payload.tokens, locked: false });
@@ -628,6 +679,7 @@ export class TaktStore {
 
   lockVault(reason?: string): void {
     if (this.state.vaultMode !== "encrypted") return;
+    this.lockEpoch++;
     if (this.idleTimer !== null) {
       window.clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -639,13 +691,16 @@ export class TaktStore {
 
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
     return this.enqueueMutation(async () => {
-      if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
+      const epoch = this.lockEpoch;
+      if (this.state.locked || !this.encryptedEnvelope) throw new Error("Encryption is not enabled");
       await decryptVault(this.encryptedEnvelope, currentPassword);
+      if (epoch !== this.lockEpoch) return;
       const nextRev = this.vaultRev + 1;
       const { envelope, derived } = await encryptVault(
         { version: 2, rev: nextRev, tokens: this.state.tokens },
         newPassword,
       );
+      if (epoch !== this.lockEpoch) return;
       this.derivedKey = derived;
       this.encryptedEnvelope = envelope;
       this.vaultRev = nextRev;
@@ -660,8 +715,10 @@ export class TaktStore {
 
   async disableEncryption(currentPassword: string): Promise<void> {
     return this.enqueueMutation(async () => {
-      if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
+      const epoch = this.lockEpoch;
+      if (this.state.locked || !this.encryptedEnvelope) throw new Error("Encryption is not enabled");
       await decryptVault(this.encryptedEnvelope, currentPassword);
+      if (epoch !== this.lockEpoch) return;
       if (this.idleTimer !== null) {
         window.clearTimeout(this.idleTimer);
         this.idleTimer = null;
@@ -706,14 +763,17 @@ export class TaktStore {
     mode: "merge" | "replace",
   ): Promise<number> {
     return this.enqueueMutation(async () => {
+      const epoch = this.lockEpoch;
+      if (this.state.locked) return 0;
       const { payload } = await decryptVault(envelope, password);
+      if (epoch !== this.lockEpoch) return 0;
       const incoming = payload.tokens.map((item) => ({
         ...item,
         id: createTokenId(),
         secret: normalizeBase32(item.secret),
       }));
       const nextTokens = mode === "replace" ? incoming : [...incoming, ...this.state.tokens];
-      await this.persistTokens(nextTokens);
+      if (!(await this.persistTokens(nextTokens, epoch))) return 0;
       this.setState({ tokens: nextTokens });
       this.touchActivity();
       this.showToast(
@@ -728,6 +788,7 @@ export class TaktStore {
 
   async resetVault(alsoDeleteServer = false): Promise<void> {
     return this.enqueueMutation(async () => {
+      this.lockEpoch++;
       if (this.idleTimer !== null) {
         window.clearTimeout(this.idleTimer);
         this.idleTimer = null;
