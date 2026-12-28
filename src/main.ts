@@ -49,6 +49,8 @@ function renderShell(): void {
   const selEnd = prevSearch?.selectionEnd ?? null;
 
   if (state.locked) {
+    dialogs.close();
+    ticker.clear();
     const iter = store.getEncryptedEnvelope()?.iterations ?? 600_000;
     shellRoot.innerHTML = `
       <div class="instrument-frame">
@@ -140,9 +142,18 @@ store.subscribe((state) => {
     ),
   });
 
+  if (state.locked) {
+    dialogs.close();
+    ticker.clear();
+  }
+
   if (structuralKey !== prevStructuralKey) {
     prevStructuralKey = structuralKey;
-    void ticker.computeAll(state.tokens, Date.now(), true).then(() => renderShell());
+    if (state.locked) {
+      renderShell();
+    } else {
+      void ticker.computeAll(state.tokens, Date.now(), true).then(() => renderShell());
+    }
   }
 });
 

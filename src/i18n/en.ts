@@ -126,10 +126,15 @@ export const en: Record<I18nKey, string> = {
   backupPwPrompt: "Set a password (≥4 chars) for the encrypted backup:",
   backupUriConfirm: "Plaintext export contains unencrypted secrets. Continue?",
   backupDecryptPrompt: "Enter backup decryption password:",
-  backupReplaceConfirm: "OK to replace all tokens, Cancel to merge",
+  backupReplaceConfirm: "Choose whether to merge backup tokens into your vault or replace all existing tokens",
   dangerTitle: "Reset Vault",
   dangerBtn: "Clear Local Data",
-  dangerConfirm: "Erase all tokens and encryption settings in this browser?",
+  dangerConfirm: "Erase all local tokens and encryption settings in this browser? Server backup is not deleted",
+  dangerSyncConfirm: "Erase only local browser data, or also delete the remote server vault and snapshots?",
+  dangerLocalOnlyBtn: "Local Only",
+  dangerWithServerBtn: "Local + Server",
+  pullPlainConfirm: "Pulling the remote vault will replace {n} local plaintext tokens. Continue?",
+  pullMasterPwPrompt: "Enter the remote vault master password to verify and decrypt:",
 
   // Lock Screen
   lockEyebrow: "SEALED",
@@ -139,7 +144,7 @@ export const en: Record<I18nKey, string> = {
   lockPwPlaceholder: "Enter master password",
   lockSubmit: "Unlock",
   lockResetLink: "Forgot password? Reset vault",
-  lockResetConfirm: "Erase encrypted vault permanently? Unbacked keys cannot be recovered",
+  lockResetConfirm: "Erase local encrypted vault in this browser? Remote server copy is untouched",
 
   // Toasts
   toastCopied: "Copied {name}",
@@ -159,7 +164,8 @@ export const en: Record<I18nKey, string> = {
   toastBackupEmpty: "No tokens to export",
   toastImportedMerge: "Merged {n} tokens",
   toastImportedReplace: "Restored {n} tokens",
-  toastReset: "Vault cleared",
+  toastReset: "Local vault cleared",
+  toastResetWithServer: "Local and server vaults cleared",
   toastAutoLockSet: "Auto-lock: {n} min",
   toastAutoLockOff: "Auto-lock disabled",
   errPeriodRange: "Period must be between 5 and 300s",

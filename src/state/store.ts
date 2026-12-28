@@ -13,6 +13,7 @@ import {
 import {
   checkServerHealth,
   clearSyncConfig,
+  deleteRemoteVault,
   loadSyncConfig,
   pullRemoteVault,
   pushRemoteVault,
@@ -75,8 +76,13 @@ export class TaktStore {
   private listeners = new Set<Listener>();
   private derivedKey: DerivedVaultKey | null = null;
   private encryptedEnvelope: EncryptedVaultEnvelope | null = null;
+  private vaultRev = 0;
   private syncConfig: SyncConfig;
   private conflictRecord: RemoteVaultRecord | null = null;
+  private mutationQueue: Promise<unknown> = Promise.resolve();
+  private syncQueue: Promise<void> = Promise.resolve();
+  private syncSeq = 0;
+  private lastSyncedCiphertext: string | null = null;
   private toastSeq = 0;
   private toastTimer: number | null = null;
   private copiedTimer: number | null = null;
@@ -122,6 +128,7 @@ export class TaktStore {
 
     if (stored.mode === "encrypted") {
       this.encryptedEnvelope = stored.envelope;
+      this.vaultRev = stored.envelope.rev;
     }
 
     this.applyDomPreferences(prefs);
@@ -157,6 +164,16 @@ export class TaktStore {
 
   private setSyncState(patch: Partial<SyncState>): void {
     this.setState({ sync: { ...this.state.sync, ...patch } });
+  }
+
+  /** Serialize all async vault mutations so rapid edits never race or drop updates. */
+  private enqueueMutation<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.mutationQueue.then(task, task);
+    this.mutationQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   private applyDomPreferences(prefs: AppPreferences): void {
@@ -251,41 +268,44 @@ export class TaktStore {
 
   async initSync(): Promise<void> {
     const health = await checkServerHealth();
+    const isBehind =
+      health.available &&
+      this.syncConfig.enabled &&
+      health.hasVault &&
+      health.version > this.syncConfig.version;
+
+    // Never overwrite local ciphertext automatically before user decrypts & verifies remote envelope
     this.setSyncState({
       available: health.available,
       serverHasVault: health.hasVault,
       remoteVersion: health.version,
+      ...(isBehind ? { status: "conflict" } : {}),
     });
-    if (!health.available || !this.syncConfig.enabled || !this.syncConfig.token) return;
-
-    // If locked and server has a newer encrypted vault, refresh local ciphertext before unlock
-    if (this.state.locked && health.hasVault && health.version > this.syncConfig.version) {
-      try {
-        const pulled = await pullRemoteVault(this.syncConfig.token);
-        if (pulled.status === "ok") {
-          this.applyPulledEnvelopeLocked(pulled.record);
-        }
-      } catch {
-        // Non-fatal on startup
-      }
-    }
   }
 
-  private applyPulledEnvelopeLocked(record: RemoteVaultRecord): void {
+  private commitVerifiedRemoteVault(
+    record: RemoteVaultRecord,
+    tokens: TotpToken[],
+    derived: DerivedVaultKey,
+    syncToken: string,
+  ): void {
     this.encryptedEnvelope = record.envelope;
-    saveEncryptedVault(record.envelope);
+    this.derivedKey = derived;
+    this.vaultRev = record.envelope.rev;
+    this.lastSyncedCiphertext = record.envelope.ciphertext;
     this.conflictRecord = null;
+    saveEncryptedVault(record.envelope);
     this.syncConfig = {
-      ...this.syncConfig,
       enabled: true,
+      token: syncToken,
       version: record.version,
       lastSyncedAt: Date.now(),
     };
     saveSyncConfig(this.syncConfig);
     this.setState({
-      tokens: [],
+      tokens,
       vaultMode: "encrypted",
-      locked: true,
+      locked: false,
       sync: {
         ...this.state.sync,
         enabled: true,
@@ -296,29 +316,36 @@ export class TaktStore {
         lastSyncedAt: this.syncConfig.lastSyncedAt,
       },
     });
+    this.touchActivity();
   }
 
-  async pullInitialRemoteVault(syncToken: string): Promise<void> {
-    const clean = syncToken.trim();
-    if (clean.length < 12) throw new Error(t(this.locale(), "toastSyncUnauthorized"));
-    this.setSyncState({ status: "syncing" });
-    const res = await pullRemoteVault(clean);
-    if (res.status === "unauthorized") {
-      this.setSyncState({ status: "error" });
-      throw new Error(t(this.locale(), "toastSyncUnauthorized"));
-    }
-    if (res.status === "empty") {
-      this.setSyncState({ status: "idle", serverHasVault: false });
-      throw new Error("Server has no vault yet");
-    }
-    this.syncConfig = {
-      enabled: true,
-      token: clean,
-      version: res.record.version,
-      lastSyncedAt: Date.now(),
-    };
-    this.applyPulledEnvelopeLocked(res.record);
-    this.showToast(t(this.locale(), "toastSyncPulled", { v: res.record.version }), "success");
+  async pullInitialRemoteVault(syncToken: string, masterPassword: string): Promise<void> {
+    return this.enqueueMutation(async () => {
+      const clean = syncToken.trim();
+      if (clean.length < 12) throw new Error(t(this.locale(), "toastSyncUnauthorized"));
+      this.setSyncState({ status: "syncing" });
+      const res = await pullRemoteVault(clean);
+      if (res.status === "unauthorized") {
+        this.setSyncState({ status: "error" });
+        throw new Error(t(this.locale(), "toastSyncUnauthorized"));
+      }
+      if (res.status === "empty") {
+        this.setSyncState({ status: "idle", serverHasVault: false });
+        throw new Error("Server has no vault yet");
+      }
+
+      // Decrypt and verify in memory FIRST before overwriting localStorage!
+      let decrypted: { payload: VaultPayload; derived: DerivedVaultKey };
+      try {
+        decrypted = await decryptVault(res.record.envelope, masterPassword, this.vaultRev);
+      } catch (err) {
+        this.setSyncState({ status: this.syncConfig.enabled ? "conflict" : "idle" });
+        throw err;
+      }
+
+      this.commitVerifiedRemoteVault(res.record, decrypted.payload.tokens, decrypted.derived, clean);
+      this.showToast(t(this.locale(), "toastSyncPulled", { v: res.record.version }), "success");
+    });
   }
 
   async enableSync(syncToken: string): Promise<void> {
@@ -339,78 +366,115 @@ export class TaktStore {
   }
 
   disableSync(): void {
+    this.syncSeq++;
     this.syncConfig = { enabled: false, token: "", version: 0, lastSyncedAt: null };
     this.conflictRecord = null;
+    this.lastSyncedCiphertext = null;
     clearSyncConfig();
     this.setSyncState({ enabled: false, status: "idle", lastSyncedAt: null });
     this.showToast(t(this.locale(), "toastSyncDisabled"), "neutral");
   }
 
-  async syncNow(silent = false): Promise<void> {
-    if (!this.syncConfig.enabled || !this.syncConfig.token) return;
-    if (this.state.vaultMode !== "encrypted" || !this.encryptedEnvelope) return;
+  /** Serialize all PUT pushes and ignore stale responses so rapid edits never self-conflict. */
+  syncNow(silent = false): Promise<void> {
+    const requestSeq = ++this.syncSeq;
+    const run = async (): Promise<void> => {
+      if (requestSeq < this.syncSeq) return; // Coalesce: a newer push is already queued
+      if (!this.syncConfig.enabled || !this.syncConfig.token) return;
+      if (this.state.vaultMode !== "encrypted" || !this.encryptedEnvelope) return;
 
-    this.setSyncState({ status: "syncing" });
-    try {
-      const pushed = await pushRemoteVault(
-        this.syncConfig.token,
-        this.encryptedEnvelope,
-        this.syncConfig.version,
-      );
-      if (pushed.status === "unauthorized") {
-        this.setSyncState({ status: "error" });
-        this.showToast(t(this.locale(), "toastSyncUnauthorized"), "error");
+      const envelope = this.encryptedEnvelope;
+      const expectedVersion = this.syncConfig.version;
+      const token = this.syncConfig.token;
+
+      if (silent && this.lastSyncedCiphertext === envelope.ciphertext && this.state.sync.status === "synced") {
         return;
       }
-      if (pushed.status === "conflict") {
-        this.conflictRecord = pushed.latest;
+
+      this.setSyncState({ status: "syncing" });
+      try {
+        const pushed = await pushRemoteVault(token, envelope, expectedVersion);
+        if (requestSeq < this.syncSeq) return; // Newer local edit already superseded this push
+
+        if (pushed.status === "unauthorized") {
+          this.setSyncState({ status: "error" });
+          this.showToast(t(this.locale(), "toastSyncUnauthorized"), "error");
+          return;
+        }
+        if (pushed.status === "conflict") {
+          this.conflictRecord = pushed.latest;
+          this.setSyncState({
+            status: "conflict",
+            serverHasVault: true,
+            remoteVersion: pushed.latest.version,
+          });
+          this.showToast(
+            t(this.locale(), "toastSyncConflict", { v: pushed.latest.version }),
+            "warn",
+          );
+          return;
+        }
+
+        this.conflictRecord = null;
+        this.lastSyncedCiphertext = envelope.ciphertext;
+        this.syncConfig = {
+          ...this.syncConfig,
+          version: pushed.version,
+          lastSyncedAt: Date.now(),
+        };
+        saveSyncConfig(this.syncConfig);
         this.setSyncState({
-          status: "conflict",
+          status: "synced",
           serverHasVault: true,
-          remoteVersion: pushed.latest.version,
+          version: pushed.version,
+          remoteVersion: pushed.version,
+          lastSyncedAt: this.syncConfig.lastSyncedAt,
         });
-        this.showToast(t(this.locale(), "toastSyncConflict", { v: pushed.latest.version }), "warn");
-        return;
+        if (!silent) {
+          this.showToast(t(this.locale(), "toastSyncOk", { v: pushed.version }), "success");
+        }
+      } catch {
+        if (requestSeq < this.syncSeq) return;
+        this.setSyncState({ status: "error" });
+        if (!silent) this.showToast(t(this.locale(), "syncStatusError"), "error");
       }
-      this.conflictRecord = null;
-      this.syncConfig = {
-        ...this.syncConfig,
-        version: pushed.version,
-        lastSyncedAt: Date.now(),
-      };
-      saveSyncConfig(this.syncConfig);
-      this.setSyncState({
-        status: "synced",
-        serverHasVault: true,
-        version: pushed.version,
-        remoteVersion: pushed.version,
-        lastSyncedAt: this.syncConfig.lastSyncedAt,
-      });
-      if (!silent) {
-        this.showToast(t(this.locale(), "toastSyncOk", { v: pushed.version }), "success");
-      }
-    } catch {
-      this.setSyncState({ status: "error" });
-      if (!silent) this.showToast(t(this.locale(), "syncStatusError"), "error");
-    }
+    };
+
+    const next = this.syncQueue.then(run, run);
+    this.syncQueue = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
-  async resolveConflictUseRemote(): Promise<void> {
-    if (!this.conflictRecord) {
-      const pulled = await pullRemoteVault(this.syncConfig.token);
-      if (pulled.status !== "ok") return;
-      this.conflictRecord = pulled.record;
-    }
-    const rec = this.conflictRecord;
-    this.applyPulledEnvelopeLocked(rec);
-    this.showToast(t(this.locale(), "toastSyncPulled", { v: rec.version }), "success");
+  async resolveConflictUseRemote(masterPassword: string): Promise<void> {
+    return this.enqueueMutation(async () => {
+      let rec = this.conflictRecord;
+      if (!rec) {
+        const pulled = await pullRemoteVault(this.syncConfig.token);
+        if (pulled.status !== "ok") {
+          throw new Error(t(this.locale(), "syncStatusError"));
+        }
+        rec = pulled.record;
+      }
+
+      // Verify decryption & anti-rollback BEFORE replacing localStorage!
+      const { payload, derived } = await decryptVault(rec.envelope, masterPassword, this.vaultRev);
+      this.commitVerifiedRemoteVault(rec, payload.tokens, derived, this.syncConfig.token);
+      this.showToast(t(this.locale(), "toastSyncPulled", { v: rec.version }), "success");
+    });
   }
 
   async resolveConflictPushLocal(): Promise<void> {
     if (this.conflictRecord) {
       this.syncConfig = { ...this.syncConfig, version: this.conflictRecord.version };
       saveSyncConfig(this.syncConfig);
+    } else if (this.state.sync.remoteVersion > this.syncConfig.version) {
+      this.syncConfig = { ...this.syncConfig, version: this.state.sync.remoteVersion };
+      saveSyncConfig(this.syncConfig);
     }
+    this.lastSyncedCiphertext = null;
     await this.syncNow();
   }
 
@@ -419,7 +483,12 @@ export class TaktStore {
   private async persistTokens(tokens: TotpToken[]): Promise<void> {
     if (this.state.vaultMode === "encrypted") {
       if (!this.derivedKey) throw new Error("Vault is locked");
-      const envelope = await encryptVaultWithKey({ version: 1, tokens }, this.derivedKey);
+      const nextRev = this.vaultRev + 1;
+      const envelope = await encryptVaultWithKey(
+        { version: 2, rev: nextRev, tokens },
+        this.derivedKey,
+      );
+      this.vaultRev = nextRev;
       this.encryptedEnvelope = envelope;
       saveEncryptedVault(envelope);
       if (this.state.sync.available && this.syncConfig.enabled) {
@@ -431,111 +500,130 @@ export class TaktStore {
   }
 
   async addTokens(drafts: ParsedTokenDraft[]): Promise<number> {
-    const now = Date.now();
-    const additions: TotpToken[] = drafts.map((d, idx) => ({
-      id: createTokenId(),
-      issuer: d.issuer.trim() || "Untitled",
-      account: d.account.trim() || "account",
-      secret: normalizeBase32(d.secret),
-      algorithm: d.algorithm,
-      digits: d.digits,
-      period: d.period,
-      tag: d.tag?.trim() || "General",
-      pinned: false,
-      createdAt: now + idx,
-    }));
-    const nextTokens = [...additions, ...this.state.tokens];
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens });
-    this.touchActivity();
-    const loc = this.locale();
-    this.showToast(
-      additions.length === 1
-        ? t(loc, "toastAddedOne", { name: additions[0]?.issuer ?? "" })
-        : t(loc, "toastAddedMany", { n: additions.length }),
-      "success",
-    );
-    return additions.length;
+    return this.enqueueMutation(async () => {
+      const now = Date.now();
+      const additions: TotpToken[] = drafts.map((d, idx) => ({
+        id: createTokenId(),
+        issuer: d.issuer.trim() || "Untitled",
+        account: d.account.trim() || "account",
+        secret: normalizeBase32(d.secret),
+        algorithm: d.algorithm,
+        digits: d.digits,
+        period: d.period,
+        tag: d.tag?.trim() || "General",
+        pinned: false,
+        createdAt: now + idx,
+      }));
+      const nextTokens = [...additions, ...this.state.tokens];
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens });
+      this.touchActivity();
+      const loc = this.locale();
+      this.showToast(
+        additions.length === 1
+          ? t(loc, "toastAddedOne", { name: additions[0]?.issuer ?? "" })
+          : t(loc, "toastAddedMany", { n: additions.length }),
+        "success",
+      );
+      return additions.length;
+    });
   }
 
   async updateToken(
     id: string,
     patch: Partial<Omit<TotpToken, "id" | "createdAt">>,
   ): Promise<void> {
-    const nextTokens = this.state.tokens.map((token) =>
-      token.id === id
-        ? {
-            ...token,
-            ...patch,
-            secret: patch.secret ? normalizeBase32(patch.secret) : token.secret,
-          }
-        : token,
-    );
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens });
-    this.touchActivity();
-    this.showToast(t(this.locale(), "toastUpdated"), "success");
+    return this.enqueueMutation(async () => {
+      const nextTokens = this.state.tokens.map((token) =>
+        token.id === id
+          ? {
+              ...token,
+              ...patch,
+              secret: patch.secret ? normalizeBase32(patch.secret) : token.secret,
+            }
+          : token,
+      );
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens });
+      this.touchActivity();
+      this.showToast(t(this.locale(), "toastUpdated"), "success");
+    });
   }
 
   async deleteToken(id: string): Promise<void> {
-    const target = this.state.tokens.find((item) => item.id === id);
-    const nextTokens = this.state.tokens.filter((item) => item.id !== id);
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens });
-    this.touchActivity();
-    if (target) this.showToast(t(this.locale(), "toastDeleted", { name: target.issuer }), "warn");
+    return this.enqueueMutation(async () => {
+      const target = this.state.tokens.find((item) => item.id === id);
+      const nextTokens = this.state.tokens.filter((item) => item.id !== id);
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens });
+      this.touchActivity();
+      if (target) this.showToast(t(this.locale(), "toastDeleted", { name: target.issuer }), "warn");
+    });
   }
 
   async togglePin(id: string): Promise<void> {
-    const nextTokens = this.state.tokens.map((item) =>
-      item.id === id ? { ...item, pinned: !item.pinned } : item,
-    );
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens });
-    this.touchActivity();
+    return this.enqueueMutation(async () => {
+      const nextTokens = this.state.tokens.map((item) =>
+        item.id === id ? { ...item, pinned: !item.pinned } : item,
+      );
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens });
+      this.touchActivity();
+    });
   }
 
   async reorderTokens(fromId: string, toId: string): Promise<void> {
     if (fromId === toId) return;
-    const list = [...this.state.tokens];
-    const fromIdx = list.findIndex((item) => item.id === fromId);
-    const toIdx = list.findIndex((item) => item.id === toId);
-    if (fromIdx === -1 || toIdx === -1) return;
-    const [moved] = list.splice(fromIdx, 1);
-    if (!moved) return;
-    list.splice(toIdx, 0, moved);
-    await this.persistTokens(list);
-    this.setState({ tokens: list });
-    this.touchActivity();
+    return this.enqueueMutation(async () => {
+      const list = [...this.state.tokens];
+      const fromIdx = list.findIndex((item) => item.id === fromId);
+      const toIdx = list.findIndex((item) => item.id === toId);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const [moved] = list.splice(fromIdx, 1);
+      if (!moved) return;
+      list.splice(toIdx, 0, moved);
+      await this.persistTokens(list);
+      this.setState({ tokens: list });
+      this.touchActivity();
+    });
   }
 
   async loadDemoVault(): Promise<void> {
-    const demos = createDemoTokens();
-    const nextTokens = [...this.state.tokens, ...demos];
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens, filter: { query: "", tag: "ALL" } });
-    this.touchActivity();
-    this.showToast(t(this.locale(), "toastDemoLoaded", { n: demos.length }), "success");
+    return this.enqueueMutation(async () => {
+      const demos = createDemoTokens();
+      const nextTokens = [...this.state.tokens, ...demos];
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens, filter: { query: "", tag: "ALL" } });
+      this.touchActivity();
+      this.showToast(t(this.locale(), "toastDemoLoaded", { n: demos.length }), "success");
+    });
   }
 
   async enableEncryption(password: string): Promise<void> {
-    const payload: VaultPayload = { version: 1, tokens: this.state.tokens };
-    const { envelope, derived } = await encryptVault(payload, password);
-    this.derivedKey = derived;
-    this.encryptedEnvelope = envelope;
-    saveEncryptedVault(envelope);
-    this.setState({ vaultMode: "encrypted", locked: false });
-    this.touchActivity();
-    this.showToast(t(this.locale(), "toastEncEnabled"), "success");
+    return this.enqueueMutation(async () => {
+      const nextRev = Math.max(1, this.vaultRev + 1);
+      const payload: VaultPayload = { version: 2, rev: nextRev, tokens: this.state.tokens };
+      const { envelope, derived } = await encryptVault(payload, password);
+      this.derivedKey = derived;
+      this.encryptedEnvelope = envelope;
+      this.vaultRev = nextRev;
+      saveEncryptedVault(envelope);
+      this.setState({ vaultMode: "encrypted", locked: false });
+      this.touchActivity();
+      this.showToast(t(this.locale(), "toastEncEnabled"), "success");
+    });
   }
 
   async unlockVault(password: string): Promise<void> {
-    if (!this.encryptedEnvelope) throw new Error("No encrypted vault found");
-    const { payload, derived } = await decryptVault(this.encryptedEnvelope, password);
-    this.derivedKey = derived;
-    this.setState({ tokens: payload.tokens, locked: false });
-    this.touchActivity();
-    this.showToast(t(this.locale(), "toastUnlocked", { n: payload.tokens.length }), "success");
+    return this.enqueueMutation(async () => {
+      if (!this.encryptedEnvelope) throw new Error("No encrypted vault found");
+      const { payload, derived } = await decryptVault(this.encryptedEnvelope, password);
+      this.derivedKey = derived;
+      this.vaultRev = payload.rev;
+      this.setState({ tokens: payload.tokens, locked: false });
+      this.touchActivity();
+      this.showToast(t(this.locale(), "toastUnlocked", { n: payload.tokens.length }), "success");
+    });
   }
 
   lockVault(reason?: string): void {
@@ -550,47 +638,57 @@ export class TaktStore {
   }
 
   async changeMasterPassword(currentPassword: string, newPassword: string): Promise<void> {
-    if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
-    await decryptVault(this.encryptedEnvelope, currentPassword);
-    const { envelope, derived } = await encryptVault(
-      { version: 1, tokens: this.state.tokens },
-      newPassword,
-    );
-    this.derivedKey = derived;
-    this.encryptedEnvelope = envelope;
-    saveEncryptedVault(envelope);
-    if (this.state.sync.available && this.syncConfig.enabled) {
-      void this.syncNow(true);
-    }
-    this.touchActivity();
-    this.showToast(t(this.locale(), "toastPwChanged"), "success");
+    return this.enqueueMutation(async () => {
+      if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
+      await decryptVault(this.encryptedEnvelope, currentPassword);
+      const nextRev = this.vaultRev + 1;
+      const { envelope, derived } = await encryptVault(
+        { version: 2, rev: nextRev, tokens: this.state.tokens },
+        newPassword,
+      );
+      this.derivedKey = derived;
+      this.encryptedEnvelope = envelope;
+      this.vaultRev = nextRev;
+      saveEncryptedVault(envelope);
+      if (this.state.sync.available && this.syncConfig.enabled) {
+        void this.syncNow(true);
+      }
+      this.touchActivity();
+      this.showToast(t(this.locale(), "toastPwChanged"), "success");
+    });
   }
 
   async disableEncryption(currentPassword: string): Promise<void> {
-    if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
-    await decryptVault(this.encryptedEnvelope, currentPassword);
-    if (this.idleTimer !== null) {
-      window.clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    this.derivedKey = null;
-    this.encryptedEnvelope = null;
-    if (this.syncConfig.enabled) {
-      this.syncConfig = { enabled: false, token: "", version: 0, lastSyncedAt: null };
-      clearSyncConfig();
-    }
-    savePlainVault(this.state.tokens);
-    this.setState({
-      vaultMode: "plain",
-      locked: false,
-      sync: { ...this.state.sync, enabled: false, status: "idle" },
+    return this.enqueueMutation(async () => {
+      if (!this.encryptedEnvelope) throw new Error("Encryption is not enabled");
+      await decryptVault(this.encryptedEnvelope, currentPassword);
+      if (this.idleTimer !== null) {
+        window.clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+      }
+      this.syncSeq++;
+      this.derivedKey = null;
+      this.encryptedEnvelope = null;
+      this.vaultRev = 0;
+      this.lastSyncedCiphertext = null;
+      if (this.syncConfig.enabled) {
+        this.syncConfig = { enabled: false, token: "", version: 0, lastSyncedAt: null };
+        clearSyncConfig();
+      }
+      savePlainVault(this.state.tokens);
+      this.setState({
+        vaultMode: "plain",
+        locked: false,
+        sync: { ...this.state.sync, enabled: false, status: "idle" },
+      });
+      this.showToast(t(this.locale(), "toastEncDisabled"), "warn");
     });
-    this.showToast(t(this.locale(), "toastEncDisabled"), "warn");
   }
 
   async exportEncryptedBackup(password?: string): Promise<EncryptedVaultEnvelope> {
     const payload: VaultPayload = {
-      version: 1,
+      version: 2,
+      rev: Math.max(1, this.vaultRev),
       exportedAt: Date.now(),
       tokens: this.state.tokens,
     };
@@ -607,44 +705,67 @@ export class TaktStore {
     password: string,
     mode: "merge" | "replace",
   ): Promise<number> {
-    const { payload } = await decryptVault(envelope, password);
-    const incoming = payload.tokens.map((item) => ({
-      ...item,
-      id: createTokenId(),
-      secret: normalizeBase32(item.secret),
-    }));
-    const nextTokens = mode === "replace" ? incoming : [...incoming, ...this.state.tokens];
-    await this.persistTokens(nextTokens);
-    this.setState({ tokens: nextTokens });
-    this.touchActivity();
-    this.showToast(
-      t(this.locale(), mode === "replace" ? "toastImportedReplace" : "toastImportedMerge", {
-        n: incoming.length,
-      }),
-      "success",
-    );
-    return incoming.length;
+    return this.enqueueMutation(async () => {
+      const { payload } = await decryptVault(envelope, password);
+      const incoming = payload.tokens.map((item) => ({
+        ...item,
+        id: createTokenId(),
+        secret: normalizeBase32(item.secret),
+      }));
+      const nextTokens = mode === "replace" ? incoming : [...incoming, ...this.state.tokens];
+      await this.persistTokens(nextTokens);
+      this.setState({ tokens: nextTokens });
+      this.touchActivity();
+      this.showToast(
+        t(this.locale(), mode === "replace" ? "toastImportedReplace" : "toastImportedMerge", {
+          n: incoming.length,
+        }),
+        "success",
+      );
+      return incoming.length;
+    });
   }
 
-  resetVault(): void {
-    if (this.idleTimer !== null) {
-      window.clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    this.derivedKey = null;
-    this.encryptedEnvelope = null;
-    this.conflictRecord = null;
-    this.syncConfig = { enabled: false, token: "", version: 0, lastSyncedAt: null };
-    clearStoredVault();
-    clearSyncConfig();
-    this.setState({
-      tokens: [],
-      vaultMode: "plain",
-      locked: false,
-      filter: { query: "", tag: "ALL" },
-      copiedTokenId: null,
-      sync: { ...this.state.sync, enabled: false, version: 0, status: "idle", lastSyncedAt: null },
+  async resetVault(alsoDeleteServer = false): Promise<void> {
+    return this.enqueueMutation(async () => {
+      if (this.idleTimer !== null) {
+        window.clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+      }
+      let serverDeleted = false;
+      if (alsoDeleteServer && this.syncConfig.enabled && this.syncConfig.token) {
+        const res = await deleteRemoteVault(this.syncConfig.token);
+        if (res === "unauthorized") {
+          throw new Error(t(this.locale(), "toastSyncUnauthorized"));
+        }
+        serverDeleted = true;
+      }
+      this.syncSeq++;
+      this.derivedKey = null;
+      this.encryptedEnvelope = null;
+      this.vaultRev = 0;
+      this.conflictRecord = null;
+      this.lastSyncedCiphertext = null;
+      this.syncConfig = { enabled: false, token: "", version: 0, lastSyncedAt: null };
+      clearStoredVault();
+      clearSyncConfig();
+      this.setState({
+        tokens: [],
+        vaultMode: "plain",
+        locked: false,
+        filter: { query: "", tag: "ALL" },
+        copiedTokenId: null,
+        sync: {
+          ...this.state.sync,
+          enabled: false,
+          serverHasVault: serverDeleted ? false : this.state.sync.serverHasVault,
+          version: 0,
+          remoteVersion: serverDeleted ? 0 : this.state.sync.remoteVersion,
+          status: "idle",
+          lastSyncedAt: null,
+        },
+      });
+      this.showToast(t(this.locale(), serverDeleted ? "toastResetWithServer" : "toastReset"), "warn");
     });
-    this.showToast(t(this.locale(), "toastReset"), "warn");
   }
 }

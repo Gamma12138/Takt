@@ -11,17 +11,23 @@ import (
 	"time"
 )
 
+const (
+	MinPBKDF2Iterations = 100_000
+	MaxPBKDF2Iterations = 2_000_000
+)
+
 var (
 	ErrNotFound        = errors.New("vault not found")
 	ErrVersionConflict = errors.New("vault version conflict")
 	ErrInvalidEnvelope = errors.New("invalid encrypted vault envelope")
 )
 
-// VaultEnvelope matches the frontend AES-256-GCM encrypted payload.
+// VaultEnvelope matches the frontend v2 AES-256-GCM encrypted payload with AAD & rev.
 // The server never decrypts or inspects plaintext secrets.
 type VaultEnvelope struct {
 	Format     string `json:"format"`
 	Version    int    `json:"version"`
+	Rev        int64  `json:"rev"`
 	KDF        string `json:"kdf"`
 	Iterations int    `json:"iterations"`
 	Cipher     string `json:"cipher"`
@@ -31,14 +37,22 @@ type VaultEnvelope struct {
 }
 
 func (e VaultEnvelope) Validate() error {
-	if e.Format != "takt-vault" || e.Version != 1 {
+	if e.Format != "takt-vault" || e.Version != 2 {
 		return fmt.Errorf("%w: unsupported format or version", ErrInvalidEnvelope)
+	}
+	if e.Rev < 1 {
+		return fmt.Errorf("%w: invalid revision", ErrInvalidEnvelope)
 	}
 	if e.KDF != "PBKDF2-SHA256" || e.Cipher != "AES-256-GCM" {
 		return fmt.Errorf("%w: unsupported kdf or cipher", ErrInvalidEnvelope)
 	}
-	if e.Iterations < 10_000 {
-		return fmt.Errorf("%w: kdf iterations too low", ErrInvalidEnvelope)
+	if e.Iterations < MinPBKDF2Iterations || e.Iterations > MaxPBKDF2Iterations {
+		return fmt.Errorf(
+			"%w: kdf iterations out of bounds (%d..%d)",
+			ErrInvalidEnvelope,
+			MinPBKDF2Iterations,
+			MaxPBKDF2Iterations,
+		)
 	}
 	if e.Salt == "" || e.IV == "" || e.Ciphertext == "" {
 		return fmt.Errorf("%w: missing cryptographic fields", ErrInvalidEnvelope)
@@ -71,7 +85,17 @@ type FileStore struct {
 
 func NewFileStore(dataDir string, maxBackups int) (*FileStore, error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, fmt.Errorf("create data dir: %w", err)
+		return nil, fmt.Errorf("create data dir %q: %w", dataDir, err)
+	}
+	if err := probeWritableDir(dataDir); err != nil {
+		return nil, fmt.Errorf(
+			"data dir %q is not writable by uid %d (hint: chown -R %d:%d ./data): %w",
+			dataDir,
+			os.Getuid(),
+			os.Getuid(),
+			os.Getgid(),
+			err,
+		)
 	}
 	if maxBackups < 0 {
 		maxBackups = 0
@@ -81,6 +105,20 @@ func NewFileStore(dataDir string, maxBackups int) (*FileStore, error) {
 		vaultPath:  filepath.Join(dataDir, "vault.json"),
 		maxBackups: maxBackups,
 	}, nil
+}
+
+func probeWritableDir(dir string) error {
+	f, err := os.CreateTemp(dir, ".takt-write-probe.*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	closeErr := f.Close()
+	removeErr := os.Remove(name)
+	if closeErr != nil {
+		return closeErr
+	}
+	return removeErr
 }
 
 // Health returns whether a vault exists on disk and its current version.
@@ -149,6 +187,26 @@ func (s *FileStore) Put(expectedVersion int64, env VaultEnvelope) (StoredRecord,
 		return StoredRecord{}, err
 	}
 	return next, nil
+}
+
+// Delete removes the current vault file and all rolling backup snapshots.
+func (s *FileStore) Delete() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := os.Remove(s.vaultPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove vault: %w", err)
+	}
+	for i := 1; i <= s.maxBackups; i++ {
+		if err := os.Remove(s.backupPath(i)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove snapshot %d: %w", i, err)
+		}
+	}
+	if dirFile, err := os.Open(s.dir); err == nil {
+		_ = dirFile.Sync()
+		_ = dirFile.Close()
+	}
+	return nil
 }
 
 // ListSnapshots returns metadata for existing rolling backup files (.1..maxBackups).

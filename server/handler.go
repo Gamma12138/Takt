@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,21 @@ import (
 	"strings"
 )
 
-const maxVaultBodyBytes = 1 << 20 // 1 MiB
+const (
+	maxVaultBodyBytes     = 1 << 20 // 1 MiB
+	contentSecurityPolicy = "default-src 'self'; " +
+		"script-src 'self'; " +
+		"script-src-attr 'none'; " +
+		"style-src 'self' 'unsafe-inline'; " +
+		"img-src 'self' data: blob:; " +
+		"font-src 'self'; " +
+		"connect-src 'self'; " +
+		"media-src 'self' blob:; " +
+		"object-src 'none'; " +
+		"base-uri 'none'; " +
+		"frame-ancestors 'none'; " +
+		"form-action 'self'"
+)
 
 type putVaultRequest struct {
 	ExpectedVersion int64         `json:"expectedVersion"`
@@ -20,12 +35,13 @@ type putVaultRequest struct {
 // NewHandler wires the Takt zero-knowledge sync API and embedded static UI.
 func NewHandler(store *FileStore, syncToken string, webFS fs.FS) http.Handler {
 	mux := http.NewServeMux()
-	tokenBytes := []byte(syncToken)
+	expectedDigest := sha256.Sum256([]byte(syncToken))
 
 	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !ok || subtle.ConstantTimeCompare([]byte(raw), tokenBytes) != 1 {
+			actualDigest := sha256.Sum256([]byte(raw))
+			if !ok || subtle.ConstantTimeCompare(actualDigest[:], expectedDigest[:]) != 1 {
 				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 				return
 			}
@@ -102,6 +118,15 @@ func NewHandler(store *FileStore, syncToken string, webFS fs.FS) http.Handler {
 		})
 	}))
 
+	mux.HandleFunc("DELETE /api/vault", requireAuth(func(w http.ResponseWriter, _ *http.Request) {
+		if err := store.Delete(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "delete failed"})
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	}))
+
 	mux.HandleFunc("GET /api/vault/snapshots", requireAuth(func(w http.ResponseWriter, _ *http.Request) {
 		snaps, err := store.ListSnapshots()
 		if err != nil {
@@ -144,6 +169,7 @@ func NewHandler(store *FileStore, syncToken string, webFS fs.FS) http.Handler {
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")

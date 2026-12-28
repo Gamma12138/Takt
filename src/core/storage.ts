@@ -1,19 +1,19 @@
 import { detectLocale } from "../i18n";
 import type { AppPreferences, EncryptedVaultEnvelope, TotpToken, VaultMode } from "./types";
-import { isEncryptedVaultEnvelope } from "./vault-crypto";
+import { isEncryptedVaultEnvelope, sanitizeToken } from "./vault-crypto";
 
-const STORAGE_VAULT_KEY = "takt:v1:vault";
+const STORAGE_VAULT_KEY = "takt:v2:vault";
 const STORAGE_PREFS_KEY = "takt:v1:prefs";
 
 export interface PlainStorageRecord {
   mode: "plain";
-  version: 1;
+  version: 2;
   tokens: TotpToken[];
 }
 
 export interface EncryptedStorageRecord {
   mode: "encrypted";
-  version: 1;
+  version: 2;
   envelope: EncryptedVaultEnvelope;
 }
 
@@ -66,28 +66,31 @@ export function loadStoredVault(): StoredVaultRecord {
   try {
     const raw = localStorage.getItem(STORAGE_VAULT_KEY);
     if (!raw) {
-      return { mode: "plain", version: 1, tokens: [] };
+      return { mode: "plain", version: 2, tokens: [] };
     }
     const parsed = JSON.parse(raw) as Partial<StoredVaultRecord>;
     if (parsed.mode === "encrypted" && isEncryptedVaultEnvelope(parsed.envelope)) {
-      return { mode: "encrypted", version: 1, envelope: parsed.envelope };
+      return { mode: "encrypted", version: 2, envelope: parsed.envelope };
     }
     if (parsed.mode === "plain" && Array.isArray(parsed.tokens)) {
-      return { mode: "plain", version: 1, tokens: parsed.tokens };
+      const tokens = parsed.tokens
+        .map((item) => sanitizeToken(item))
+        .filter((item): item is TotpToken => item !== null);
+      return { mode: "plain", version: 2, tokens };
     }
   } catch {
     // Fall back to empty plain storage
   }
-  return { mode: "plain", version: 1, tokens: [] };
+  return { mode: "plain", version: 2, tokens: [] };
 }
 
 export function savePlainVault(tokens: TotpToken[]): void {
-  const record: PlainStorageRecord = { mode: "plain", version: 1, tokens };
+  const record: PlainStorageRecord = { mode: "plain", version: 2, tokens };
   localStorage.setItem(STORAGE_VAULT_KEY, JSON.stringify(record));
 }
 
 export function saveEncryptedVault(envelope: EncryptedVaultEnvelope): void {
-  const record: EncryptedStorageRecord = { mode: "encrypted", version: 1, envelope };
+  const record: EncryptedStorageRecord = { mode: "encrypted", version: 2, envelope };
   localStorage.setItem(STORAGE_VAULT_KEY, JSON.stringify(record));
 }
 

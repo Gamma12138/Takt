@@ -224,7 +224,7 @@ export function renderTokenGrid(
           </div>
 
           <div class="module-foot">
-            <span class="spec-stamp">${token.algorithm} · ${token.digits}D · ${token.period}S</span>
+            <span class="spec-stamp">${escapeHtml(String(token.algorithm))} · ${escapeHtml(String(token.digits))}D · ${escapeHtml(String(token.period))}S</span>
             <span class="copy-led" data-copy-led>
               ${
                 isCopied

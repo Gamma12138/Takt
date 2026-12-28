@@ -177,12 +177,19 @@ export function bindAppEvents(deps: EventDeps): void {
     const isTyping = tag === "input" || tag === "textarea" || tag === "select";
 
     if (ev.key === "Escape") {
-      if (dialogs.hasOpenDialog()) dialogs.close();
-      else if (state.filter.query) store.setFilter({ query: "" });
+      if (!dialogs.hasOpenDialog() && state.filter.query) store.setFilter({ query: "" });
       return;
     }
 
-    if (dialogs.hasOpenDialog() || isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (isTyping || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+
+    if (ev.key.toLowerCase() === "l" && state.vaultMode === "encrypted") {
+      ev.preventDefault();
+      store.lockVault();
+      return;
+    }
+
+    if (dialogs.hasOpenDialog()) return;
 
     if (ev.key === "/") {
       ev.preventDefault();
@@ -190,9 +197,6 @@ export function bindAppEvents(deps: EventDeps): void {
     } else if (ev.key.toLowerCase() === "n") {
       ev.preventDefault();
       dialogs.openAddEdit(null);
-    } else if (ev.key.toLowerCase() === "l" && state.vaultMode === "encrypted") {
-      ev.preventDefault();
-      store.lockVault();
     } else if (/^[1-9]$/.test(ev.key)) {
       const token = store.getVisibleTokens()[Number(ev.key) - 1];
       if (token) {

@@ -124,10 +124,15 @@ export const zh = {
   backupPwPrompt: "为加密备份设置密码 (≥4位)：",
   backupUriConfirm: "明文文件包含未加密密钥，确认导出？",
   backupDecryptPrompt: "输入备份解密密码：",
-  backupReplaceConfirm: "「确定」覆盖现有令牌，「取消」合并导入",
+  backupReplaceConfirm: "请选择将备份合并到当前保险库，还是覆盖现有令牌",
   dangerTitle: "重置数据",
   dangerBtn: "清空保险库",
-  dangerConfirm: "清空全部本地令牌与加密配置？此操作不可撤销",
+  dangerConfirm: "仅清空本浏览器内的本地令牌与加密配置（不会删除服务器副本）？此操作不可撤销",
+  dangerSyncConfirm: "选择仅清空本浏览器数据，或同时删除服务器加密库与全部滚动快照",
+  dangerLocalOnlyBtn: "仅清本地",
+  dangerWithServerBtn: "同时删服务器",
+  pullPlainConfirm: "拉取远程保险库将替换当前浏览器里的 {n} 个明文令牌，确认继续？",
+  pullMasterPwPrompt: "输入远程保险库的主密码以验证并解密：",
 
   // Lock Screen
   lockEyebrow: "已锁定",
@@ -137,7 +142,7 @@ export const zh = {
   lockPwPlaceholder: "输入主密码",
   lockSubmit: "解锁",
   lockResetLink: "忘记密码？清空重置",
-  lockResetConfirm: "彻底清空本地加密保险库？未备份密钥将无法找回",
+  lockResetConfirm: "彻底清空本浏览器的本地加密保险库（不影响服务器副本）？未备份密钥将无法找回",
 
   // Toasts
   toastCopied: "已复制 {name}",
@@ -157,7 +162,8 @@ export const zh = {
   toastBackupEmpty: "无令牌可导出",
   toastImportedMerge: "已合并 {n} 个令牌",
   toastImportedReplace: "已恢复 {n} 个令牌",
-  toastReset: "已清空保险库",
+  toastReset: "已清空本地保险库",
+  toastResetWithServer: "已清空本地与服务器保险库",
   toastAutoLockSet: "自动锁定：{n} 分钟",
   toastAutoLockOff: "已关闭自动锁定",
   errPeriodRange: "周期须在 5–300 秒之间",

@@ -15,9 +15,11 @@ import { t } from "../i18n";
 import type { TaktStore } from "../state/store";
 import { copyToClipboard, downloadTextFile } from "../utils/browser";
 import {
+  type ChoiceDialogOptions,
   type ConfirmDialogOptions,
   type PasswordPromptOptions,
   renderAddEditModal,
+  renderChoiceModal,
   renderConfirmModal,
   renderPasswordPromptModal,
   renderQrExportModal,
@@ -106,6 +108,44 @@ export class DialogController {
         el.addEventListener("click", () => finish(false)),
       );
       sub.querySelector("[data-sub-confirm]")?.addEventListener("click", () => finish(true));
+
+      sub.setAttribute("tabindex", "-1");
+      sub.showModal();
+      sub.focus({ preventScroll: true });
+    });
+  }
+
+  choose<T extends string>(opts: ChoiceDialogOptions<T>): Promise<T | null> {
+    const loc = this.store.locale();
+    return new Promise((resolve) => {
+      const host = document.createElement("div");
+      host.innerHTML = renderChoiceModal(opts, loc);
+      const sub = host.firstElementChild as HTMLDialogElement | null;
+      if (!sub) return resolve(null);
+      this.container.appendChild(sub);
+
+      let settled = false;
+      const finish = (val: T | null) => {
+        if (settled) return;
+        settled = true;
+        if (sub.open) sub.close();
+        sub.remove();
+        resolve(val);
+      };
+
+      sub.addEventListener("cancel", (ev) => {
+        ev.preventDefault();
+        finish(null);
+      });
+      sub.addEventListener("click", (ev) => {
+        if (ev.target === sub) finish(null);
+      });
+      sub.querySelectorAll("[data-sub-cancel]").forEach((el) =>
+        el.addEventListener("click", () => finish(null)),
+      );
+      sub.querySelectorAll<HTMLButtonElement>("[data-sub-choice]").forEach((btn) =>
+        btn.addEventListener("click", () => finish((btn.dataset.subChoice as T) ?? null)),
+      );
 
       sub.setAttribute("tabindex", "-1");
       sub.showModal();
@@ -433,8 +473,27 @@ export class DialogController {
       .querySelector<HTMLButtonElement>('[data-action="pull-initial-sync"]')
       ?.addEventListener("click", async () => {
         const input = dialog.querySelector<HTMLInputElement>('input[name="syncToken"]');
+        const syncToken = (input?.value ?? "").trim();
+        const st = this.store.getState();
+        if (st.vaultMode === "plain" && st.tokens.length > 0) {
+          const ok = await this.confirm({
+            title: t(loc, "syncPullInitBtn"),
+            message: t(loc, "pullPlainConfirm", { n: st.tokens.length }),
+            confirmLabel: t(loc, "confirmBtn"),
+            cancelLabel: t(loc, "cancel"),
+            danger: true,
+          });
+          if (!ok) return;
+        }
+        const pw = await this.promptPassword({
+          title: t(loc, "syncPullInitBtn"),
+          message: t(loc, "pullMasterPwPrompt"),
+          submitLabel: t(loc, "confirmBtn"),
+          minLength: 4,
+        });
+        if (!pw) return;
         try {
-          await this.store.pullInitialRemoteVault(input?.value ?? "");
+          await this.store.pullInitialRemoteVault(syncToken, pw);
           this.close();
         } catch (err) {
           showSyncErr(err instanceof Error ? err.message : "Error");
@@ -458,8 +517,19 @@ export class DialogController {
     dialog
       .querySelector<HTMLButtonElement>('[data-action="sync-use-remote"]')
       ?.addEventListener("click", async () => {
-        await this.store.resolveConflictUseRemote();
-        this.close();
+        const pw = await this.promptPassword({
+          title: t(loc, "syncUseRemoteBtn"),
+          message: t(loc, "pullMasterPwPrompt"),
+          submitLabel: t(loc, "confirmBtn"),
+          minLength: 4,
+        });
+        if (!pw) return;
+        try {
+          await this.store.resolveConflictUseRemote(pw);
+          this.close();
+        } catch (err) {
+          showSyncErr(err instanceof Error ? err.message : "Error");
+        }
       });
 
     dialog
@@ -660,14 +730,17 @@ export class DialogController {
               submitLabel: t(loc, "confirmBtn"),
             });
             if (!pw) return;
-            const replace = await this.confirm({
+            const mode = await this.choose<"merge" | "replace">({
               title: t(loc, "importModeTitle"),
               message: t(loc, "backupReplaceConfirm"),
-              confirmLabel: t(loc, "importReplaceBtn"),
-              cancelLabel: t(loc, "importMergeBtn"),
-              danger: true,
+              cancelLabel: t(loc, "cancel"),
+              choices: [
+                { value: "merge", label: t(loc, "importMergeBtn"), tone: "primary" },
+                { value: "replace", label: t(loc, "importReplaceBtn"), tone: "danger" },
+              ],
             });
-            await this.store.importEncryptedBackup(parsedJson, pw, replace ? "replace" : "merge");
+            if (!mode) return;
+            await this.store.importEncryptedBackup(parsedJson, pw, mode);
           } else {
             const drafts = parseImportText(text).map((d) => {
               const issuer = normalizeIssuer(d.issuer);
@@ -686,6 +759,26 @@ export class DialogController {
     dialog
       .querySelector<HTMLButtonElement>('[data-action="reset-vault"]')
       ?.addEventListener("click", async () => {
+        const st = this.store.getState();
+        if (st.sync.available && st.sync.enabled) {
+          const choice = await this.choose<"local" | "both">({
+            title: t(loc, "dangerTitle"),
+            message: t(loc, "dangerSyncConfirm"),
+            cancelLabel: t(loc, "cancel"),
+            choices: [
+              { value: "local", label: t(loc, "dangerLocalOnlyBtn") },
+              { value: "both", label: t(loc, "dangerWithServerBtn"), tone: "danger" },
+            ],
+          });
+          if (!choice) return;
+          try {
+            await this.store.resetVault(choice === "both");
+            this.close();
+          } catch (err) {
+            showSyncErr(err instanceof Error ? err.message : "Error");
+          }
+          return;
+        }
         const ok = await this.confirm({
           title: t(loc, "dangerTitle"),
           message: t(loc, "dangerConfirm"),
@@ -694,7 +787,7 @@ export class DialogController {
           danger: true,
         });
         if (ok) {
-          this.store.resetVault();
+          await this.store.resetVault(false);
           this.close();
         }
       });

@@ -116,7 +116,7 @@ export function renderAddEditModal(
                 class="hw-input is-mono"
                 min="5"
                 max="300"
-                value="${editToken?.period ?? 30}"
+                value="${escapeHtml(String(editToken?.period ?? 30))}"
               />
             </label>
           </div>
@@ -203,7 +203,7 @@ export function renderQrExportModal(token: TotpToken, svgMarkup: string, loc: Lo
       </div>
 
       <div class="dialog-body qr-export-body">
-        <p class="export-account">${escapeHtml(token.account)} · <span class="mono-inline">${token.algorithm} · ${token.digits}D · ${token.period}S</span></p>
+        <p class="export-account">${escapeHtml(token.account)} · <span class="mono-inline">${escapeHtml(String(token.algorithm))} · ${escapeHtml(String(token.digits))}D · ${escapeHtml(String(token.period))}S</span></p>
         <div class="qr-frame">${svgMarkup}</div>
         <p class="hint-text">${t(loc, "exportHint")}</p>
 
@@ -532,6 +532,47 @@ export function renderConfirmModal(opts: ConfirmDialogOptions, loc: Locale): str
         <div class="dialog-foot">
           <button type="button" class="hw-btn" data-sub-cancel>${escapeHtml(opts.cancelLabel)}</button>
           <button type="button" class="hw-btn ${opts.danger ? "is-danger" : "is-primary"}" data-sub-confirm>${escapeHtml(opts.confirmLabel)}</button>
+        </div>
+      </div>
+    </dialog>
+  `;
+}
+
+export interface ChoiceDialogOption<T extends string> {
+  value: T;
+  label: string;
+  tone?: "primary" | "danger" | "default";
+}
+
+export interface ChoiceDialogOptions<T extends string> {
+  title: string;
+  message: string;
+  cancelLabel: string;
+  choices: ChoiceDialogOption<T>[];
+}
+
+export function renderChoiceModal<T extends string>(
+  opts: ChoiceDialogOptions<T>,
+  loc: Locale,
+): string {
+  const buttons = opts.choices
+    .map((c) => {
+      const toneCls =
+        c.tone === "primary" ? "is-primary" : c.tone === "danger" ? "is-danger" : "";
+      return `<button type="button" class="hw-btn ${toneCls}" data-sub-choice="${escapeHtml(c.value)}">${escapeHtml(c.label)}</button>`;
+    })
+    .join("");
+  return `
+    <dialog class="hw-dialog is-narrow" data-sub-dialog aria-labelledby="choice-dialog-title">
+      <div class="dialog-head">
+        <h2 id="choice-dialog-title" class="dialog-title">${escapeHtml(opts.title)}</h2>
+        <button type="button" class="icon-btn" data-sub-cancel aria-label="${t(loc, "close")}">${icons.close(16)}</button>
+      </div>
+      <div class="dialog-body stack-form">
+        <p class="confirm-message">${escapeHtml(opts.message)}</p>
+        <div class="dialog-foot">
+          <button type="button" class="hw-btn" data-sub-cancel>${escapeHtml(opts.cancelLabel)}</button>
+          ${buttons}
         </div>
       </div>
     </dialog>

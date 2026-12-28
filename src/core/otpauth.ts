@@ -112,7 +112,11 @@ export function buildOtpAuthUri(
 /* ── Minimal Protobuf Wire Decoder for Google Authenticator Migration ── */
 
 function base64ToBytes(b64: string): Uint8Array {
-  const normalized = b64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  const normalized = b64
+    .replace(/ /g, "+")
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .replace(/\s+/g, "");
   const padLen = (4 - (normalized.length % 4)) % 4;
   const padded = normalized + "=".repeat(padLen);
   const bin = atob(padded);
@@ -224,9 +228,10 @@ function decodeOtpParameters(buf: Uint8Array): ParsedTokenDraft | null {
  * Parse Google Authenticator `otpauth-migration://offline?data=...` URI.
  */
 export function parseOtpAuthMigrationUri(rawUri: string): ParsedTokenDraft[] {
+  const trimmed = rawUri.trim();
   let parsed: URL;
   try {
-    parsed = new URL(rawUri.trim());
+    parsed = new URL(trimmed);
   } catch {
     throw new Error("无效的 otpauth-migration:// URI");
   }
@@ -234,7 +239,16 @@ export function parseOtpAuthMigrationUri(rawUri: string): ParsedTokenDraft[] {
     throw new Error("不是有效的 Google Authenticator 迁移链接");
   }
 
-  const data = parsed.searchParams.get("data");
+  // Extract raw query parameter without URLSearchParams turning unencoded '+' into spaces
+  const match = /[?&]data=([^&#]*)/.exec(trimmed);
+  let data: string | null = null;
+  if (match?.[1]) {
+    try {
+      data = decodeURIComponent(match[1]);
+    } catch {
+      data = match[1];
+    }
+  }
   if (!data) {
     throw new Error("迁移链接缺少 data 参数");
   }

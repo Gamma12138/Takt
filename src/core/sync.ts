@@ -133,3 +133,14 @@ export async function pushRemoteVault(
   const saved = (await resp.json()) as { version: number; updatedAt: string };
   return { status: "ok", version: saved.version, updatedAt: saved.updatedAt };
 }
+
+export async function deleteRemoteVault(token: string): Promise<"ok" | "unauthorized"> {
+  const resp = await fetch("/api/vault", {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (resp.status === 401) return "unauthorized";
+  if (!resp.ok && resp.status !== 404) throw new Error(`HTTP ${resp.status}`);
+  return "ok";
+}

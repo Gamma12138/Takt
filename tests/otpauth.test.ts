@@ -90,4 +90,29 @@ describe("Google Authenticator otpauth-migration:// protobuf decoder", () => {
     );
     expect(multi).toHaveLength(2);
   });
+
+  it("preserves unencoded '+' and '/' in raw otpauth-migration:// query strings", () => {
+    const enc = new TextEncoder();
+    // Pick secret bytes that force '+' (0x3e) and '/' (0x3f) in standard Base64 output
+    const secretBytes = new Uint8Array([0xfb, 0xef, 0xbe, 0xff, 0xfe, 0xfb, 0xef, 0xbe, 0xff, 0xfe]);
+    const totpEntry = new Uint8Array([
+      ...fieldBytes(1, secretBytes),
+      ...fieldBytes(2, enc.encode("GitHub:alice+plus@example.com")),
+      ...fieldBytes(3, enc.encode("GitHub")),
+      ...fieldVarint(4, 1),
+      ...fieldVarint(5, 1),
+      ...fieldVarint(6, 2),
+    ]);
+    const payload = new Uint8Array([...fieldBytes(1, totpEntry)]);
+    const rawB64 = Buffer.from(payload).toString("base64");
+    expect(rawB64).toContain("+");
+    expect(rawB64).toContain("/");
+
+    // Raw unencoded '+' and '/' as returned by QR scanners
+    const rawMigrationUri = `otpauth-migration://offline?data=${rawB64}`;
+    const drafts = parseOtpAuthMigrationUri(rawMigrationUri);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.secret).toBe(encodeBase32(secretBytes));
+    expect(drafts[0]?.issuer).toBe("GitHub");
+  });
 });

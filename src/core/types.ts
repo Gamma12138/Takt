@@ -11,7 +11,7 @@ export interface TotpToken {
   secret: string; // Canonical uppercase unpadded Base32
   algorithm: TotpAlgorithm;
   digits: TotpDigits;
-  period: number; // Seconds, default 30
+  period: number; // Seconds, 5..300 (default 30)
   tag: string;
   pinned: boolean;
   accent?: string;
@@ -29,14 +29,16 @@ export interface TotpComputation {
 }
 
 export interface VaultPayload {
-  version: 1;
+  version: 2;
+  rev: number; // Monotonic client revision authenticated inside ciphertext & AAD
   exportedAt?: number;
   tokens: TotpToken[];
 }
 
 export interface EncryptedVaultEnvelope {
   format: "takt-vault";
-  version: 1;
+  version: 2;
+  rev: number;
   kdf: "PBKDF2-SHA256";
   iterations: number;
   cipher: "AES-256-GCM";

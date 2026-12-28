@@ -9,7 +9,8 @@ import (
 func sampleEnvelope(cipherText string) VaultEnvelope {
 	return VaultEnvelope{
 		Format:     "takt-vault",
-		Version:    1,
+		Version:    2,
+		Rev:        1,
 		KDF:        "PBKDF2-SHA256",
 		Iterations: 600_000,
 		Cipher:     "AES-256-GCM",
@@ -37,7 +38,9 @@ func TestFileStoreLifecycleAndRollingBackups(t *testing.T) {
 
 	// Write versions 1..5 to test rolling backup cap (3 snapshots)
 	for i := range 5 {
-		rec, err := store.Put(int64(i), sampleEnvelope(fmt.Sprintf("cipher-%d", i+1)))
+		env := sampleEnvelope(fmt.Sprintf("cipher-%d", i+1))
+		env.Rev = int64(i + 1)
+		rec, err := store.Put(int64(i), env)
 		if err != nil {
 			t.Fatalf("Put v%d: %v", i+1, err)
 		}
@@ -76,6 +79,18 @@ func TestFileStoreLifecycleAndRollingBackups(t *testing.T) {
 	if rec.Version != 5 || rec.Envelope.Ciphertext != "cipher-5" {
 		t.Fatalf("reloaded mismatch: %+v", rec)
 	}
+
+	// Delete removes vault and all rolling snapshots
+	if err := reloaded.Delete(); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := reloaded.Get(); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after Delete, got %v", err)
+	}
+	snapsAfter, err := reloaded.ListSnapshots()
+	if err != nil || len(snapsAfter) != 0 {
+		t.Fatalf("expected 0 snapshots after Delete, got %d err=%v", len(snapsAfter), err)
+	}
 }
 
 func TestFileStoreRejectsInvalidEnvelopes(t *testing.T) {
@@ -90,9 +105,27 @@ func TestFileStoreRejectsInvalidEnvelopes(t *testing.T) {
 		t.Fatalf("expected ErrInvalidEnvelope, got %v", err)
 	}
 
+	oldVer := sampleEnvelope("abc")
+	oldVer.Version = 1
+	if _, err := store.Put(0, oldVer); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("expected ErrInvalidEnvelope for v1 envelope, got %v", err)
+	}
+
+	zeroRev := sampleEnvelope("abc")
+	zeroRev.Rev = 0
+	if _, err := store.Put(0, zeroRev); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("expected ErrInvalidEnvelope for zero rev, got %v", err)
+	}
+
 	lowIter := sampleEnvelope("abc")
-	lowIter.Iterations = 100
+	lowIter.Iterations = 10_000
 	if _, err := store.Put(0, lowIter); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("expected ErrInvalidEnvelope for low iterations, got %v", err)
+	}
+
+	highIter := sampleEnvelope("abc")
+	highIter.Iterations = 10_000_000
+	if _, err := store.Put(0, highIter); !errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("expected ErrInvalidEnvelope for excessive iterations, got %v", err)
 	}
 }
