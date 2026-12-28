@@ -7,7 +7,12 @@ import { TaktStore } from "./state/store";
 import { DialogController } from "./ui/dialog.controller";
 import { bindAppEvents } from "./ui/events";
 import { escapeHtml } from "./ui/icons";
-import { patchTokenCardReadings, renderTokenGrid, renderToolbar } from "./ui/grid.view";
+import {
+  patchCopiedCardState,
+  patchTokenCardReadings,
+  renderTokenGrid,
+  renderToolbar,
+} from "./ui/grid.view";
 import { renderHeader, renderInsecureBanner, updateMasterChronometer } from "./ui/header.view";
 import { renderLockScreen } from "./ui/lock.view";
 import { copyToClipboard } from "./utils/browser";
@@ -119,7 +124,23 @@ bindAppEvents({
   },
 });
 
+function computeStructuralKey(state: ReturnType<TaktStore["getState"]>): string {
+  return JSON.stringify({
+    locked: state.locked,
+    mode: state.vaultMode,
+    theme: state.preferences.theme,
+    locale: state.preferences.locale,
+    showNext: state.preferences.showNextCode,
+    sync: `${state.sync.available}:${state.sync.enabled}:${state.sync.status}:${state.sync.version}`,
+    filter: state.filter,
+    tokens: state.tokens.map(
+      (tk) => `${tk.id}:${tk.issuer}:${tk.account}:${tk.tag}:${tk.pinned}:${tk.algorithm}:${tk.digits}:${tk.period}:${tk.secret.length}`,
+    ),
+  });
+}
+
 let prevToastId = -1;
+let prevCopiedId: string | null = null;
 let prevStructuralKey = "";
 store.subscribe((state) => {
   const nextToastId = state.toast?.id ?? -1;
@@ -128,19 +149,7 @@ store.subscribe((state) => {
     renderToast();
   }
 
-  const structuralKey = JSON.stringify({
-    locked: state.locked,
-    mode: state.vaultMode,
-    theme: state.preferences.theme,
-    locale: state.preferences.locale,
-    showNext: state.preferences.showNextCode,
-    sync: `${state.sync.available}:${state.sync.enabled}:${state.sync.status}:${state.sync.version}`,
-    filter: state.filter,
-    copied: state.copiedTokenId,
-    tokens: state.tokens.map(
-      (tk) => `${tk.id}:${tk.issuer}:${tk.account}:${tk.tag}:${tk.pinned}:${tk.algorithm}:${tk.digits}:${tk.period}:${tk.secret.length}`,
-    ),
-  });
+  const structuralKey = computeStructuralKey(state);
 
   if (state.locked) {
     dialogs.close();
@@ -149,17 +158,28 @@ store.subscribe((state) => {
 
   if (structuralKey !== prevStructuralKey) {
     prevStructuralKey = structuralKey;
+    prevCopiedId = state.copiedTokenId;
     if (state.locked) {
       renderShell();
     } else {
       void ticker.computeAll(state.tokens, Date.now(), true).then(() => renderShell());
     }
+    return;
+  }
+
+  if (state.copiedTokenId !== prevCopiedId) {
+    const oldCopied = prevCopiedId;
+    prevCopiedId = state.copiedTokenId;
+    patchCopiedCardState(shellRoot, oldCopied, state.copiedTokenId, state.preferences.locale);
   }
 });
 
 async function bootstrap(): Promise<void> {
   await store.initSync();
-  await ticker.computeAll(store.getState().tokens, Date.now(), true);
+  const initial = store.getState();
+  prevStructuralKey = computeStructuralKey(initial);
+  prevCopiedId = initial.copiedTokenId;
+  await ticker.computeAll(initial.tokens, Date.now(), true);
   renderShell();
   renderToast();
   store.touchActivity();

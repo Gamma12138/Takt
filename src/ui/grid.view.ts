@@ -238,7 +238,7 @@ export function renderTokenGrid(
 
           <div class="module-foot">
             <span class="spec-stamp">${escapeHtml(String(token.algorithm))} · ${escapeHtml(String(token.digits))}D · ${escapeHtml(String(token.period))}S</span>
-            <span class="copy-led" data-copy-led>
+            <span class="copy-led" data-copy-led data-hotkey="${escapeHtml(hotkey)}">
               ${
                 isCopied
                   ? `${icons.check(12)} ${t(loc, "copiedLabel")}`
@@ -256,6 +256,33 @@ export function renderTokenGrid(
       ${cards}
     </section>
   `;
+}
+
+export function patchCopiedCardState(
+  root: ParentNode,
+  prevId: string | null,
+  nextId: string | null,
+  loc: AppState["preferences"]["locale"],
+): void {
+  const apply = (id: string | null, copied: boolean) => {
+    if (!id) return;
+    const card = root.querySelector<HTMLElement>(
+      `.token-module[data-token-id="${CSS.escape(id)}"]`,
+    );
+    if (!card) return;
+    card.classList.toggle("is-copied", copied);
+    const led = card.querySelector<HTMLElement>("[data-copy-led]");
+    if (!led) return;
+    if (copied) {
+      led.innerHTML = `${icons.check(12)} ${t(loc, "copiedLabel")}`;
+    } else {
+      const hotkey = led.dataset.hotkey ?? t(loc, "copyLabel");
+      led.innerHTML = `${icons.copy(12)} <span class="hotkey-label">${escapeHtml(hotkey)}</span><span class="tap-copy-label">${t(loc, "copyLabel")}</span>`;
+    }
+  };
+
+  if (prevId && prevId !== nextId) apply(prevId, false);
+  if (nextId) apply(nextId, true);
 }
 
 export function patchTokenCardReadings(
